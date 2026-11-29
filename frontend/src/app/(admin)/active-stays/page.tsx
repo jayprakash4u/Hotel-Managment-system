@@ -176,24 +176,6 @@ export default function InHouseGuestsPage() {
             In-House Guests
           </h1>
         </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Link
-            href="/roomboard"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] border border-slate-300 dark:border-border-default bg-white dark:bg-surface-card hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-all shadow-2xs cursor-pointer"
-          >
-            <BedDouble className="w-3.5 h-3.5" />
-            <span>Room Board</span>
-          </Link>
-
-          <Link
-            href="/check-in"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[#0B3D32] hover:bg-[#093027] text-white text-xs font-bold transition-all shadow-2xs dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Check-In</span>
-          </Link>
-        </div>
       </div>
 
       {/* -----------------------------------------------------------------------
@@ -418,17 +400,16 @@ export default function InHouseGuestsPage() {
                       {/* Action */}
                       <td className="py-2.5 px-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFolioBooking(b)}
+                          <Link
+                            href={`/reservations/${b.id}?tab=folio&from=in-house`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
                           >
                             <Receipt className="w-3 h-3" />
                             <span>Folio</span>
-                          </button>
+                          </Link>
 
                           <Link
-                            href="/checkout"
+                            href={`/checkout?bookingId=${b.id}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] bg-[#f59e0b] hover:bg-[#d97706] text-white font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
                           >
                             <LogOut className="w-3 h-3" />
@@ -526,123 +507,6 @@ export default function InHouseGuestsPage() {
         )}
       </div>
 
-      {/* -----------------------------------------------------------------------
-          GUEST FOLIO INSPECTION MODAL
-          ----------------------------------------------------------------------- */}
-      {selectedFolioBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-surface-card border border-slate-300 dark:border-border-default rounded-[3px] shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-[3px] bg-[#0B3D32] text-white flex items-center justify-center font-bold text-xs">
-                  {selectedFolioBooking.room.number}
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>
-                      {selectedFolioBooking.guest.firstName} {selectedFolioBooking.guest.lastName}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-[2px] bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 uppercase">
-                      In-House
-                    </span>
-                  </h3>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {selectedFolioBooking.room.type} • Booking ID: {selectedFolioBooking.bookingCode || selectedFolioBooking.id}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedFolioBooking(null)}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Stay Summary */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-[3px] border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30">
-                <div>
-                  <span className="text-[10px] font-semibold uppercase text-slate-400">Check-In</span>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">{selectedFolioBooking.checkIn}</div>
-                </div>
-                <div>
-                  <span className="text-[10px] font-semibold uppercase text-slate-400">Check-Out</span>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">{selectedFolioBooking.checkOut}</div>
-                </div>
-                <div>
-                  <span className="text-[10px] font-semibold uppercase text-slate-400">Nights</span>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">{selectedFolioBooking.nights} Nights</div>
-                </div>
-                <div>
-                  <span className="text-[10px] font-semibold uppercase text-slate-400">Nightly Rate</span>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">Rs. {selectedFolioBooking.room.pricePerNight.toLocaleString()}</div>
-                </div>
-              </div>
-
-              {/* Financial Folio Summary */}
-              {(() => {
-                const fin = getBookingFinancials(selectedFolioBooking);
-                return (
-                  <div className="space-y-2">
-                    <h4 className="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                      Folio Breakdown
-                    </h4>
-                    <div className="rounded-[3px] border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-                      <div className="flex items-center justify-between p-2.5 bg-white dark:bg-surface-card">
-                        <span className="text-slate-600 dark:text-slate-400">Room Tariff Charges ({selectedFolioBooking.nights} nights)</span>
-                        <span className="font-bold text-slate-900 dark:text-white">Rs. {fin.roomCharges.toLocaleString()}</span>
-                      </div>
-                      {fin.cafeTotal > 0 && (
-                        <div className="flex items-center justify-between p-2.5 bg-white dark:bg-surface-card">
-                          <span className="text-slate-600 dark:text-slate-400">Cafe & Restaurant Orders Charged to Room</span>
-                          <span className="font-bold text-slate-900 dark:text-white">Rs. {fin.cafeTotal.toLocaleString()}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-900/50 font-bold">
-                        <span className="text-slate-700 dark:text-slate-300">Total Folio Charges</span>
-                        <span className="text-slate-900 dark:text-white">Rs. {fin.totalCharges.toLocaleString()}</span>
-                      </div>
-                      <div className="flex items-center justify-between p-2.5 bg-white dark:bg-surface-card">
-                        <span className="text-emerald-600 font-semibold">Total Payments & Advance Received</span>
-                        <span className="font-bold text-emerald-600">- Rs. {fin.totalPaid.toLocaleString()}</span>
-                      </div>
-                      <div className="flex items-center justify-between p-2.5 bg-slate-100 dark:bg-slate-800/60 font-bold">
-                        <span className="text-slate-900 dark:text-white">Outstanding Balance Due</span>
-                        <span className={cn('text-sm', fin.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600')}>
-                          Rs. {fin.balanceDue.toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
-              <button
-                type="button"
-                onClick={() => setSelectedFolioBooking(null)}
-                className="px-3.5 py-1.5 rounded-[3px] border border-slate-300 dark:border-border-default bg-white dark:bg-surface-card hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer shadow-2xs"
-              >
-                Close
-              </button>
-
-              <Link
-                href="/checkout"
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[3px] bg-[#0B3D32] hover:bg-[#093027] text-white text-xs font-bold transition-all shadow-2xs dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Go to Check-Out</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

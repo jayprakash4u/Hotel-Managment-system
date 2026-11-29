@@ -94,10 +94,89 @@ export const DEFAULT_GUESTS: RegisteredGuest[] = [
   { id: 'gst-105', code: 'P105', title: 'Mr.', firstName: 'Aarav', lastName: 'Karki', name: 'Aarav Karki', phone: '+977 9841214567', email: 'aarav.karki@gmail.com', country: 'Nepal', address: 'Maharajgunj, Ward 3', city: 'Kathmandu', idType: 'Passport', idNumber: 'PP-9901452', gender: 'M', vipTier: 'VIP' },
 ];
 
+export interface RoomOccupant {
+  id: string;
+  fullName: string;
+  phone?: string;
+  nationality?: string;
+  idType?: string;
+  idNumber?: string;
+  idDocumentImage?: string;
+  notes?: string;
+}
+
+export interface BookingRoomAllocation {
+  id?: string;
+  number?: string;
+  roomNumber?: string;
+  type?: string;
+  roomType?: string;
+  acType?: 'AC' | 'Non-AC' | string;
+  bedType?: string;
+  floorLevel?: string;
+  pricePerNight?: number;
+  status?: 'RESERVED' | 'CHECKED_IN' | 'CHECKED_OUT' | 'CANCELLED';
+  expectedCheckIn?: string;
+  expectedCheckOut?: string;
+  actualCheckInAt?: string;
+  actualCheckOutAt?: string;
+  adults?: number;
+  children?: number;
+  occupants?: RoomOccupant[];
+  folioResponsibility?: 'COMPANY' | 'GUEST';
+}
+
+export interface FolioLineItemDetail {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  meta?: string;
+}
+
+export interface FolioChargeEntry {
+  id: string;
+  externalTransactionId?: string; // Idempotency key for POS / Laundry / Spa / future depts
+  timestamp: string;
+  description: string;
+  department: string; // Dynamic: e.g. 'Room', 'Restaurant', 'Room Service', 'Laundry', 'Spa & Massage', etc.
+  referenceNumber: string;
+  roomNumber: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  subtotal?: number;
+  discount?: number;
+  tax?: number;
+  serviceCharge?: number;
+  items?: FolioLineItemDetail[];
+  status: 'PENDING' | 'POSTED' | 'VOIDED' | 'REFUNDED';
+  responsibility?: 'COMPANY' | 'GUEST';
+  billedBy?: string;
+  sourceModule?: string;
+  voidReason?: string;
+}
+
+export interface ReservationActivityEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  reference?: string;
+  description: string;
+}
+
 export interface RoomBooking {
   id: string;
   bookingCode: string; // e.g. BK-1001
-  status: 'CHECKED_IN' | 'RESERVED' | 'CHECKED_OUT' | 'CANCELLED' | 'NO_SHOW';
+  status:
+    | 'CHECKED_IN'
+    | 'PARTIALLY_CHECKED_IN'
+    | 'RESERVED'
+    | 'PARTIALLY_CHECKED_OUT'
+    | 'CHECKED_OUT'
+    | 'CANCELLED'
+    | 'NO_SHOW';
   guest: {
     id: string;
     firstName: string;
@@ -135,6 +214,14 @@ export interface RoomBooking {
     floorLevel: string;
     pricePerNight: number;
   };
+  rooms?: BookingRoomAllocation[];
+  folioEntries?: FolioChargeEntry[];
+  activityHistory?: ReservationActivityEntry[];
+  actualCheckInAt?: string;
+  actualCheckOutAt?: string;
+  taxesAmount?: number;
+  discountsAmount?: number;
+  bookingDate?: string; // YYYY-MM-DD
   checkIn: string; // YYYY-MM-DD
   checkOut: string; // YYYY-MM-DD
   nights: number;
@@ -143,6 +230,7 @@ export interface RoomBooking {
   payments: PaymentEntry[];
   bookingHistory: PastBookingRecord[];
   notes?: string;
+  specialRequests?: string;
   // Extended Check-in physical allocation fields
   keyCardNumber?: string;
   keyCardsIssued?: number;
@@ -254,15 +342,290 @@ export function clearAllBookings(): void {
   localStorage.removeItem('hotel_rooms_setup_v2');
 }
 
+const MULTI_ROOM_SAMPLE_SEED_KEY = 'hotel_multi_room_sample_seeded_v1';
+
+function createMultiRoomSampleBooking(): RoomBooking {
+  const today = getRelativeDate(0);
+  return {
+    id: 'bk-multi-rooms-sample',
+    bookingCode: 'BK-2045',
+    status: 'PARTIALLY_CHECKED_IN',
+    guest: {
+      id: 'gst-102',
+      firstName: 'Priya',
+      lastName: 'Sharma',
+      phone: '+977 9801987654',
+      email: 'priya.sharma@nepalcorp.com',
+      address: 'Jhamsikhel, Lalitpur',
+      idType: 'National ID',
+      idNumber: '102-4589-99',
+      country: 'Nepal',
+      nationality: 'Nepali',
+      vipTier: 'PLATINUM',
+    },
+    room: {
+      id: '748e33547b6b42178a3a4d991591fd25',
+      number: '101',
+      type: 'Deluxe Garden Suite',
+      acType: 'AC',
+      bedType: 'King Bed',
+      floorLevel: '1st Floor',
+      pricePerNight: 3500,
+    },
+    rooms: [
+      {
+        id: '748e33547b6b42178a3a4d991591fd25',
+        number: '101',
+        type: 'Deluxe Garden Suite',
+        acType: 'AC',
+        bedType: 'King Bed',
+        floorLevel: '1st Floor',
+        pricePerNight: 3500,
+        status: 'CHECKED_IN',
+        actualCheckInAt: `${today} 11:30`,
+        adults: 2,
+        children: 0,
+        folioResponsibility: 'COMPANY',
+        occupants: [
+          {
+            id: 'occ-101-1',
+            fullName: 'Rohan Adhikari',
+            phone: '+977 9841001122',
+            nationality: 'Nepali',
+            idType: 'Citizenship',
+            idNumber: '27-01-75-1102',
+          },
+        ],
+      },
+      {
+        id: '0b7a5291976f467092670071dcf3a6e5',
+        number: '102',
+        type: 'Deluxe Garden Suite',
+        acType: 'AC',
+        bedType: 'King Bed',
+        floorLevel: '1st Floor',
+        pricePerNight: 3500,
+        status: 'CHECKED_IN',
+        actualCheckInAt: `${today} 11:45`,
+        adults: 1,
+        children: 0,
+        folioResponsibility: 'COMPANY',
+        occupants: [
+          {
+            id: 'occ-102-1',
+            fullName: 'Sita Poudel',
+            phone: '+977 9802233445',
+            nationality: 'Nepali',
+            idType: 'Passport',
+            idNumber: 'PP-554210',
+          },
+        ],
+      },
+      {
+        id: 'e7f73a6dcffc4309bf743d331fa0fa87',
+        number: '201',
+        type: 'Executive Ocean Suite',
+        acType: 'AC',
+        bedType: 'Super King Bed',
+        floorLevel: '2nd Floor',
+        pricePerNight: 4900,
+        status: 'RESERVED',
+        adults: 2,
+        children: 1,
+        folioResponsibility: 'COMPANY',
+        occupants: [
+          {
+            id: 'occ-201-1',
+            fullName: 'Kiran Thapa',
+            phone: '+977 9851122334',
+            nationality: 'Nepali',
+            idType: 'National ID',
+            idNumber: 'NID-88412',
+          },
+        ],
+      },
+      {
+        number: '202',
+        type: 'Executive Ocean Suite',
+        acType: 'AC',
+        bedType: 'Super King Bed',
+        floorLevel: '2nd Floor',
+        pricePerNight: 4900,
+        status: 'RESERVED',
+        adults: 1,
+        children: 0,
+        folioResponsibility: 'COMPANY',
+        occupants: [],
+      },
+      {
+        number: '301',
+        type: 'Presidential Pool Villa',
+        acType: 'AC',
+        bedType: 'King Bed',
+        floorLevel: '3rd Floor',
+        pricePerNight: 7500,
+        status: 'RESERVED',
+        adults: 2,
+        children: 0,
+        folioResponsibility: 'COMPANY',
+        occupants: [],
+      },
+    ],
+    folioEntries: [
+      {
+        id: 'folio-pos-2045-1',
+        externalTransactionId: 'POS-ORD-401',
+        timestamp: `${today} 13:15`,
+        description: 'Restaurant Order · 3 Items',
+        department: 'Restaurant',
+        referenceNumber: 'ORD-401',
+        roomNumber: '101',
+        quantity: 3,
+        unitPrice: 0,
+        subtotal: 2250,
+        tax: 250,
+        amount: 2500,
+        items: [
+          { name: 'Executive Thali Set', quantity: 2, unitPrice: 850, amount: 1700 },
+          { name: 'Double Espresso', quantity: 2, unitPrice: 275, amount: 550 },
+        ],
+        status: 'POSTED',
+        responsibility: 'GUEST',
+        billedBy: 'Restaurant POS',
+        sourceModule: 'RESTAURANT_POS',
+      },
+      {
+        id: 'folio-lnd-2045-1',
+        externalTransactionId: 'LND-108',
+        timestamp: `${today} 15:00`,
+        description: 'Laundry Service · 2 Items',
+        department: 'Laundry',
+        referenceNumber: 'LND-108',
+        roomNumber: '102',
+        quantity: 2,
+        unitPrice: 350,
+        subtotal: 700,
+        amount: 700,
+        items: [
+          { name: 'Shirt Washing & Ironing', quantity: 1, unitPrice: 250, amount: 250 },
+          { name: 'Suit Express Pressing', quantity: 1, unitPrice: 450, amount: 450 },
+        ],
+        status: 'PENDING',
+        responsibility: 'GUEST',
+        billedBy: 'Laundry Desk',
+        sourceModule: 'LAUNDRY',
+      },
+      {
+        id: 'folio-spa-2045-1',
+        externalTransactionId: 'SPA-209',
+        timestamp: `${today} 16:30`,
+        description: 'Spa Service · Himalayan Deep Tissue Massage',
+        department: 'Spa & Massage',
+        referenceNumber: 'SPA-209',
+        roomNumber: '101',
+        quantity: 1,
+        unitPrice: 2200,
+        subtotal: 2200,
+        amount: 2200,
+        items: [
+          { name: 'Himalayan Deep Tissue Massage', quantity: 1, unitPrice: 2200, amount: 2200, meta: '60 mins' },
+        ],
+        status: 'POSTED',
+        responsibility: 'GUEST',
+        billedBy: 'Zenith Spa',
+        sourceModule: 'SPA',
+      },
+    ],
+    activityHistory: [
+      {
+        id: 'act-2045-1',
+        timestamp: `${today} 09:10`,
+        actor: 'Front Desk',
+        action: 'Reservation Created',
+        reference: 'BK-2045',
+        description: 'Corporate group booking created for Nepal Corp Group (5 rooms).',
+      },
+      {
+        id: 'act-2045-2',
+        timestamp: `${today} 11:30`,
+        actor: 'Front Desk',
+        action: 'Room Checked In',
+        reference: 'Room 101',
+        description: 'Rohan Adhikari checked into Room 101.',
+      },
+      {
+        id: 'act-2045-3',
+        timestamp: `${today} 11:45`,
+        actor: 'Front Desk',
+        action: 'Room Checked In',
+        reference: 'Room 102',
+        description: 'Sita Poudel checked into Room 102.',
+      },
+      {
+        id: 'act-2045-4',
+        timestamp: `${today} 13:15`,
+        actor: 'Restaurant POS',
+        action: 'Charge Posted',
+        reference: 'ORD-401',
+        description: 'Posted Rs. 2,500 Restaurant charge to Room 101.',
+      },
+    ],
+    bookingDate: today,
+    checkIn: getRelativeDate(1),
+    checkOut: getRelativeDate(3),
+    actualCheckInAt: `${today} 11:30`,
+    nights: 2,
+    roomCharges: 35000,
+    cafeOrders: [],
+    payments: [
+      {
+        id: 'pay-multi-1',
+        receiptNo: 'RCP-2045',
+        date: today,
+        amount: 15000,
+        method: 'BANK_TRANSFER',
+        type: 'ADVANCE',
+        receivedFrom: 'COMPANY',
+        payerName: 'Nepal Corp Group',
+        allocatedTo: 'COMPANY_ACCOUNT',
+        recordedBy: 'Front Desk',
+        notes: 'Group advance deposit',
+      },
+    ],
+    bookingHistory: [],
+    bookingSource: 'CORPORATE',
+    partnerName: 'Nepal Corp Group',
+    partnerType: 'CORPORATE',
+    billingArrangement: 'SPLIT_BILLING',
+    paymentResponsibility: 'SPLIT',
+    notes: 'Corporate group stay — 5 rooms (Company pays accommodation; guests settle personal F&B/Spa).',
+  };
+}
+
 export function loadBookingsFromStorage(): RoomBooking[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(RESERVATIONS_STORAGE_KEY);
+    const alreadySeeded = localStorage.getItem(MULTI_ROOM_SAMPLE_SEED_KEY) === '1';
+
     if (raw) {
       const parsed: RoomBooking[] = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
+        if (!alreadySeeded && !parsed.some((b) => b.id === 'bk-multi-rooms-sample')) {
+          const withSample = [createMultiRoomSampleBooking(), ...parsed];
+          localStorage.setItem(RESERVATIONS_STORAGE_KEY, JSON.stringify(withSample));
+          localStorage.setItem(MULTI_ROOM_SAMPLE_SEED_KEY, '1');
+          return withSample;
+        }
         return parsed;
       }
+    }
+
+    if (!alreadySeeded) {
+      const initial = [createMultiRoomSampleBooking()];
+      localStorage.setItem(RESERVATIONS_STORAGE_KEY, JSON.stringify(initial));
+      localStorage.setItem(MULTI_ROOM_SAMPLE_SEED_KEY, '1');
+      return initial;
     }
   } catch (err) {
     console.warn('Failed to parse bookings from localStorage', err);
@@ -401,6 +764,7 @@ export function performDirectCheckIn(
     status: 'CHECKED_IN',
     guest: payload.guest,
     room: payload.room,
+    bookingDate: getRelativeDate(0),
     checkIn: payload.checkIn,
     checkOut: payload.checkOut,
     nights: payload.nights,
@@ -670,10 +1034,218 @@ export function saveCancellationsToStorage(cancellations: CancellationRecord[]):
   }
 }
 
+export function getNormalizedBookingRooms(booking: RoomBooking): BookingRoomAllocation[] {
+  const defaultStatus: BookingRoomAllocation['status'] =
+    booking.status === 'CHECKED_IN'
+      ? 'CHECKED_IN'
+      : booking.status === 'CHECKED_OUT'
+      ? 'CHECKED_OUT'
+      : booking.status === 'CANCELLED'
+      ? 'CANCELLED'
+      : 'RESERVED';
+
+  if (Array.isArray(booking.rooms) && booking.rooms.length > 0) {
+    return booking.rooms.map((r, idx) => ({
+      ...r,
+      number: (r.number ?? r.roomNumber ?? '').trim(),
+      type: (r.type ?? r.roomType ?? booking.room?.type ?? 'Standard Room').trim(),
+      acType: r.acType || booking.room?.acType || 'AC',
+      bedType: r.bedType || booking.room?.bedType || 'Standard',
+      floorLevel: r.floorLevel || booking.room?.floorLevel || '1st Floor',
+      pricePerNight: r.pricePerNight ?? booking.room?.pricePerNight ?? 0,
+      status: r.status || defaultStatus,
+      expectedCheckIn: r.expectedCheckIn || booking.checkIn,
+      expectedCheckOut: r.expectedCheckOut || booking.checkOut,
+      adults: r.adults ?? (idx === 0 ? 1 : 1),
+      children: r.children ?? 0,
+      occupants: r.occupants || [],
+      folioResponsibility:
+        r.folioResponsibility ||
+        (booking.billingArrangement === 'COMPANY_ACCOUNT' || booking.paymentResponsibility === 'COMPANY_PAYS'
+          ? 'COMPANY'
+          : 'GUEST'),
+    }));
+  }
+
+  return [
+    {
+      id: booking.room?.id,
+      number: (booking.room?.number || '').trim(),
+      type: booking.room?.type || 'Standard Room',
+      acType: booking.room?.acType || 'AC',
+      bedType: booking.room?.bedType || 'Standard',
+      floorLevel: booking.room?.floorLevel || '1st Floor',
+      pricePerNight: booking.room?.pricePerNight || 0,
+      status: defaultStatus,
+      expectedCheckIn: booking.checkIn,
+      expectedCheckOut: booking.checkOut,
+      actualCheckInAt: booking.actualCheckInAt,
+      actualCheckOutAt: booking.actualCheckOutAt,
+      adults: 1,
+      children: 0,
+      occupants: [
+        {
+          id: `occ-${booking.guest.id || 'primary'}`,
+          fullName: `${booking.guest.firstName} ${booking.guest.lastName}`.trim(),
+          phone: booking.guest.phone,
+          nationality: booking.guest.nationality || booking.guest.country,
+          idType: booking.guest.idType,
+          idNumber: booking.guest.idNumber,
+          idDocumentImage: booking.guest.idDocumentImage,
+        },
+      ],
+      folioResponsibility:
+        booking.billingArrangement === 'COMPANY_ACCOUNT' || booking.paymentResponsibility === 'COMPANY_PAYS'
+          ? 'COMPANY'
+          : 'GUEST',
+    },
+  ];
+}
+
+export function deriveReservationStatusFromRooms(
+  rooms: BookingRoomAllocation[],
+  fallbackStatus: RoomBooking['status']
+): RoomBooking['status'] {
+  const activeRooms = rooms.filter((r) => r.status !== 'CANCELLED');
+  if (activeRooms.length === 0) {
+    return rooms.length > 0 ? 'CANCELLED' : fallbackStatus;
+  }
+
+  const checkedInCount = activeRooms.filter((r) => r.status === 'CHECKED_IN').length;
+  const checkedOutCount = activeRooms.filter((r) => r.status === 'CHECKED_OUT').length;
+  const reservedCount = activeRooms.filter((r) => r.status === 'RESERVED').length;
+
+  if (checkedOutCount === activeRooms.length) return 'CHECKED_OUT';
+  if (checkedInCount === activeRooms.length) return 'CHECKED_IN';
+  if (checkedOutCount > 0 && (checkedInCount > 0 || reservedCount > 0)) return 'PARTIALLY_CHECKED_OUT';
+  if (checkedInCount > 0 && reservedCount > 0) return 'PARTIALLY_CHECKED_IN';
+  if (reservedCount === activeRooms.length) return 'RESERVED';
+  return fallbackStatus;
+}
+
+export function appendReservationActivity(
+  booking: RoomBooking,
+  entry: Omit<ReservationActivityEntry, 'id' | 'timestamp'>
+): ReservationActivityEntry[] {
+  const now = new Date();
+  const timestamp = `${getRelativeDate(0)} ${String(now.getHours()).padStart(2, '0')}:${String(
+    now.getMinutes()
+  ).padStart(2, '0')}`;
+  const nextEntry: ReservationActivityEntry = {
+    id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    timestamp,
+    ...entry,
+  };
+  return [nextEntry, ...(booking.activityHistory || [])];
+}
+
+export function postChargeToGuestFolio(
+  bookings: RoomBooking[],
+  bookingId: string,
+  charge: Omit<FolioChargeEntry, 'id' | 'timestamp'> & { timestamp?: string }
+): { updatedBookings: RoomBooking[]; duplicatePrevented: boolean } {
+  let duplicatePrevented = false;
+  const now = new Date();
+  const timestamp =
+    charge.timestamp ||
+    `${getRelativeDate(0)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+  const next = bookings.map((b) => {
+    if (b.id !== bookingId) return b;
+    const existing = b.folioEntries || [];
+
+    // Prevent duplicate posting using externalTransactionId
+    if (
+      charge.externalTransactionId &&
+      existing.some(
+        (e) =>
+          e.externalTransactionId === charge.externalTransactionId &&
+          e.status !== 'VOIDED'
+      )
+    ) {
+      duplicatePrevented = true;
+      return b;
+    }
+
+    const newEntry: FolioChargeEntry = {
+      id: `folio-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp,
+      ...charge,
+    };
+
+    const activityHistory = appendReservationActivity(b, {
+      actor: charge.billedBy || charge.department,
+      action: charge.status === 'PENDING' ? 'Pending Charge Added' : 'Charge Posted',
+      reference: charge.referenceNumber,
+      description: `${charge.department}: ${charge.description} (Rs. ${charge.amount.toLocaleString()}) for Room ${charge.roomNumber || 'Unassigned'}`,
+    });
+
+    return {
+      ...b,
+      folioEntries: [...existing, newEntry],
+      activityHistory,
+    };
+  });
+
+  if (!duplicatePrevented) {
+    saveBookingsToStorage(next);
+  }
+  return { updatedBookings: next, duplicatePrevented };
+}
+
+export function transferFolioChargeResponsibility(
+  bookings: RoomBooking[],
+  bookingId: string,
+  chargeId: string,
+  targetResponsibility: 'COMPANY' | 'GUEST',
+  actor: string = 'Front Desk'
+): RoomBooking[] {
+  const next = bookings.map((b) => {
+    if (b.id !== bookingId) return b;
+    let targetCharge: FolioChargeEntry | undefined;
+    const updatedEntries = (b.folioEntries || []).map((entry) => {
+      if (entry.id === chargeId) {
+        targetCharge = entry;
+        return { ...entry, responsibility: targetResponsibility };
+      }
+      return entry;
+    });
+
+    if (!targetCharge) return b;
+
+    const activityHistory = appendReservationActivity(b, {
+      actor,
+      action: 'Folio Responsibility Transferred',
+      reference: targetCharge.referenceNumber,
+      description: `Transferred ${targetCharge.description} (Rs. ${targetCharge.amount.toLocaleString()}) to ${
+        targetResponsibility === 'COMPANY' ? 'Master Company Folio' : 'Guest Room Folio'
+      }.`,
+    });
+
+    return {
+      ...b,
+      folioEntries: updatedEntries,
+      activityHistory,
+    };
+  });
+
+  saveBookingsToStorage(next);
+  return next;
+}
+
 export function getBookingFinancials(booking: RoomBooking) {
   const roomCharges = booking.roomCharges || 0;
   const cafeTotal = (booking.cafeOrders || []).reduce((sum, order) => sum + (order.subtotal || 0), 0);
-  const totalCharges = roomCharges + cafeTotal;
+  const departmentChargesTotal = (booking.folioEntries || [])
+    .filter((e) => e.status === 'POSTED')
+    .reduce((sum, e) => sum + (e.amount || 0), 0);
+  const additionalChargesTotal = cafeTotal + departmentChargesTotal;
+  const discountsTotal =
+    (booking.discountsAmount || 0) +
+    (booking.membershipDiscountAmount || 0) +
+    (booking.corporateDiscountAmount || 0);
+  const taxesTotal = booking.taxesAmount || 0;
+  const totalCharges = Math.max(0, roomCharges + additionalChargesTotal + taxesTotal - discountsTotal);
   const totalPaid = (booking.payments || []).reduce((sum, p) => sum + (p.amount || 0), 0);
   const balanceDue = Math.max(0, totalCharges - totalPaid);
 
@@ -694,10 +1266,21 @@ export function getBookingFinancials(booking: RoomBooking) {
       companyResponsibility = 0;
       guestResponsibility = totalCharges;
     } else if (arrangement === 'SPLIT_BILLING' || arrangement === 'SPLIT') {
+      const companyFolioExtras = (booking.folioEntries || [])
+        .filter((e) => e.status === 'POSTED' && e.responsibility === 'COMPANY')
+        .reduce((sum, e) => sum + (e.amount || 0), 0);
+      const guestFolioExtras = (booking.folioEntries || [])
+        .filter((e) => e.status === 'POSTED' && e.responsibility !== 'COMPANY')
+        .reduce((sum, e) => sum + (e.amount || 0), 0);
+
       companyResponsibility =
-        booking.splitCompanyAmount !== undefined ? booking.splitCompanyAmount : roomCharges;
+        booking.splitCompanyAmount !== undefined
+          ? booking.splitCompanyAmount
+          : roomCharges + companyFolioExtras;
       guestResponsibility =
-        booking.splitGuestAmount !== undefined ? booking.splitGuestAmount : cafeTotal;
+        booking.splitGuestAmount !== undefined
+          ? booking.splitGuestAmount
+          : cafeTotal + guestFolioExtras;
     }
   } else {
     guestResponsibility = totalCharges;
@@ -727,6 +1310,10 @@ export function getBookingFinancials(booking: RoomBooking) {
   return {
     roomCharges,
     cafeTotal,
+    departmentChargesTotal,
+    additionalChargesTotal,
+    discountsTotal,
+    taxesTotal,
     totalCharges,
     totalPaid,
     balanceDue,
@@ -775,7 +1362,7 @@ export interface ConsolidatedStayRecord {
   totalCharges: number;
   totalPaid: number;
   balanceDue: number;
-  status: 'CHECKED_IN' | 'RESERVED' | 'CHECKED_OUT' | 'CANCELLED' | 'NO_SHOW';
+  status: RoomBooking['status'];
   notes?: string;
 }
 

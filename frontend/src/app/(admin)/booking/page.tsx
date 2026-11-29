@@ -1143,6 +1143,7 @@ function NewRoomBookingContent() {
   // Add New Room Modal State
   const [isAddRoomModalOpen, setIsAddRoomModalOpen] = useState(false);
   const [modalCheckIn, setModalCheckIn] = useState<string>(checkInDate);
+  const [modalCheckOut, setModalCheckOut] = useState<string>(checkOutDate);
   const [modalNights, setModalNights] = useState<number>(nights || 1);
   const [modalRoomType, setModalRoomType] = useState<string>('');
   const [modalAdults, setModalAdults] = useState<number>(2);
@@ -1169,6 +1170,7 @@ function NewRoomBookingContent() {
 
   const handleOpenAddRoomModal = () => {
     setModalCheckIn(checkInDate);
+    setModalCheckOut(checkOutDate);
     setModalNights(nights || 1);
     const initialType = AVAILABLE_ROOMS_CATALOG[0]?.type || '';
     setModalRoomType(initialType);
@@ -1192,7 +1194,7 @@ function NewRoomBookingContent() {
       return;
     }
 
-    const computedCheckOut = addDaysToDate(modalCheckIn, modalNights);
+    const computedCheckOut = modalCheckOut > modalCheckIn ? modalCheckOut : addDaysToDate(modalCheckIn, modalNights);
     const templateRoom = allOfType[0];
     const effectiveAdults = modalAdults > 0 ? modalAdults : (templateRoom.capacity || 2);
 
@@ -1610,6 +1612,7 @@ function NewRoomBookingContent() {
         id: bId,
         bookingCode: bCode,
         status: shouldCheckInNow ? 'CHECKED_IN' : 'RESERVED',
+        bookingDate: linkedBooking?.bookingDate || todayStr,
         checkIn: rowItem.rowIn || checkInDate,
         checkInTime: shouldCheckInNow ? (checkInTime || getCurrentTimeString()) : undefined,
         checkOut: rowItem.rowOut || checkOutDate,
@@ -1909,22 +1912,6 @@ function NewRoomBookingContent() {
                   <Compass className="w-3.5 h-3.5 text-brand dark:text-emerald-400" />
                   <span>Travel Agent Booking</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    openTab({
-                      path: '/booking?source=GROUP',
-                      title: 'Reservation',
-                      iconName: 'CalendarCheck',
-                    });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-xs font-semibold transition-all cursor-pointer border bg-white dark:bg-surface-card text-brand dark:text-emerald-300 border-border-default dark:border-border-default hover:bg-[#F2F6F4] shadow-2xs"
-                  title="Open Group Booking in Reservation Tab"
-                >
-                  <Users className="w-3.5 h-3.5 text-brand dark:text-emerald-400" />
-                  <span>Group Booking</span>
-                </button>
               </>
             )}
 
@@ -2135,7 +2122,6 @@ function NewRoomBookingContent() {
                     <option value="">Select</option>
                     <option value="CORPORATE">Corporate / Company</option>
                     <option value="TRAVEL_AGENT">Travel Agent</option>
-                    <option value="GROUP">Group Booking</option>
                   </select>
                 </div>
               </div>
@@ -3276,28 +3262,57 @@ function NewRoomBookingContent() {
               {/* Form Grid Styled Like Main Software Table */}
               <div className="border border-border-default dark:border-border-default rounded-xs overflow-hidden">
                 {/* Table Header */}
-                <div className="grid grid-cols-12 bg-[#F4F6F8] dark:bg-[#0a231c] text-[11px] font-bold uppercase tracking-wider text-body dark:text-slate-200 border-b border-border-default dark:border-border-default py-2 px-3">
-                  <div className="col-span-3">Check-In</div>
+                <div className="grid grid-cols-12 gap-2 bg-[#F4F6F8] dark:bg-[#0a231c] text-[11px] font-bold uppercase tracking-wider text-body dark:text-slate-200 border-b border-border-default dark:border-border-default py-2 px-3">
+                  <div className="col-span-2">Check-In</div>
+                  <div className="col-span-2">Check-Out</div>
                   <div className="col-span-1 text-center">Nights</div>
-                  <div className="col-span-3">Room Type</div>
+                  <div className="col-span-4">Room Type</div>
                   <div className="col-span-1 text-center">Adult</div>
                   <div className="col-span-1 text-center">Child</div>
-                  <div className="col-span-3">Rooms</div>
+                  <div className="col-span-1 text-center">Rooms</div>
                 </div>
 
                 {/* Input Fields Row */}
                 <div className="grid grid-cols-12 gap-2 p-3 bg-white dark:bg-surface-card items-center">
                   {/* Check-In */}
-                  <div className="col-span-3 relative">
+                  <div className="col-span-2">
                     <input
                       type="date"
                       value={modalCheckIn}
                       onChange={(e) => {
-                        if (e.target.value) setModalCheckIn(e.target.value);
+                        const newIn = e.target.value;
+                        if (!newIn) return;
+                        setModalCheckIn(newIn);
+                        if (newIn >= modalCheckOut) {
+                          const nextOut = addDaysToDate(newIn, Math.max(1, modalNights));
+                          setModalCheckOut(nextOut);
+                          setModalNights(calculateStayNights(newIn, nextOut));
+                        } else {
+                          setModalNights(calculateStayNights(newIn, modalCheckOut));
+                        }
                       }}
-                      className="w-full h-8 px-2.5 pr-7 text-xs border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white font-mono outline-none focus:border-[#0B3D32] cursor-pointer"
+                      className="w-full h-8 px-1.5 text-xs border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white font-mono outline-none focus:border-[#0B3D32] cursor-pointer"
                     />
-                    <Calendar className="w-3.5 h-3.5 text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+
+                  {/* Check-Out */}
+                  <div className="col-span-2">
+                    <input
+                      type="date"
+                      value={modalCheckOut}
+                      min={addDaysToDate(modalCheckIn, 1)}
+                      onChange={(e) => {
+                        const newOut = e.target.value;
+                        if (!newOut) return;
+                        if (newOut <= modalCheckIn) {
+                          toast.warning('Invalid Dates', 'Check-out date must be after check-in date.');
+                          return;
+                        }
+                        setModalCheckOut(newOut);
+                        setModalNights(calculateStayNights(modalCheckIn, newOut));
+                      }}
+                      className="w-full h-8 px-1.5 text-xs border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white font-mono outline-none focus:border-[#0B3D32] cursor-pointer"
+                    />
                   </div>
 
                   {/* Nights */}
@@ -3307,13 +3322,17 @@ function NewRoomBookingContent() {
                       min={1}
                       max={90}
                       value={modalNights}
-                      onChange={(e) => setModalNights(Math.max(1, Number(e.target.value) || 1))}
+                      onChange={(e) => {
+                        const n = Math.max(1, Number(e.target.value) || 1);
+                        setModalNights(n);
+                        setModalCheckOut(addDaysToDate(modalCheckIn, n));
+                      }}
                       className="w-full h-8 px-1 text-center font-mono text-xs border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white outline-none focus:border-[#0B3D32]"
                     />
                   </div>
 
                   {/* Room Type */}
-                  <div className="col-span-3">
+                  <div className="col-span-4">
                     <select
                       value={modalRoomType}
                       onChange={(e) => {
@@ -3366,11 +3385,11 @@ function NewRoomBookingContent() {
                   </div>
 
                   {/* Rooms (Quantity to Add) */}
-                  <div className="col-span-3">
+                  <div className="col-span-1">
                     <select
                       value={modalRoomCount}
                       onChange={(e) => setModalRoomCount(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full h-8 px-2 text-xs border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer font-medium"
+                      className="w-full h-8 px-1 text-xs text-center font-mono border border-border-default dark:border-border-default rounded-xs bg-white dark:bg-surface-card text-body dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer font-medium"
                       title="Select how many rooms to book"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map((num) => (

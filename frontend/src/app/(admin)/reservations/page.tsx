@@ -3,6 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -24,9 +25,15 @@ import {
   UserX,
   LogOut,
   MoreVertical,
+  Pencil,
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  UserRound,
+  Building2,
+  Plane,
+  Printer,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
@@ -39,7 +46,15 @@ import {
   markBookingAsNoShow,
 } from './reservationsData';
 
-type StatusFilter = 'ALL' | 'RESERVED' | 'CHECKED_IN' | 'CHECKED_OUT' | 'CANCELLED' | 'NO_SHOW';
+type StatusFilter =
+  | 'ALL'
+  | 'RESERVED'
+  | 'PARTIALLY_CHECKED_IN'
+  | 'CHECKED_IN'
+  | 'PARTIALLY_CHECKED_OUT'
+  | 'CHECKED_OUT'
+  | 'CANCELLED'
+  | 'NO_SHOW';
 type DateFilter = 'ALL' | 'TODAY' | 'TOMORROW' | 'THIS_WEEK' | 'THIS_MONTH' | 'CUSTOM';
 
 function RoomBookingsContent() {
@@ -52,53 +67,132 @@ function RoomBookingsContent() {
   // Filter & Search states
   const [activeTab, setActiveTab] = useState<StatusFilter>('ALL');
   const [dateFilter, setDateFilter] = useState<DateFilter>('ALL');
+  const [isToday, setIsToday] = useState<boolean>(false);
+  const [isYesterday, setIsYesterday] = useState<boolean>(false);
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [openRoomsPopoverId, setOpenRoomsPopoverId] = useState<string | null>(null);
+  const [roomsPopoverPos, setRoomsPopoverPos] = useState<{ top: number; left: number } | null>(null);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Close 3-dots menu on outside click
+  // Close 3-dots menu and rooms popover on outside click or Escape
   useEffect(() => {
-    const handleClickOutside = () => {
-      setOpenMenuId(null);
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-action-menu]')) {
+        setOpenMenuId(null);
+        setMenuPos(null);
+      }
+      if (!target?.closest('[data-rooms-popover]')) {
+        setOpenRoomsPopoverId(null);
+        setRoomsPopoverPos(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenuId(null);
+        setOpenRoomsPopoverId(null);
+        setRoomsPopoverPos(null);
+      }
     };
     document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('click', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
-  const todayStr = useMemo(() => getRelativeDate(0), []);
+  const normalizeRoomItem = (rawNumber?: string, rawType?: string) => {
+    const trimmed = (rawNumber || '').trim();
+    const lower = trimmed.toLowerCase();
+    const isUnassigned =
+      !trimmed ||
+      lower === '—' ||
+      lower === '-' ||
+      lower === 'unassigned' ||
+      lower === 'not assigned' ||
+      lower === 'tba' ||
+      lower === 'n/a' ||
+      lower === 'none' ||
+      lower === 'null' ||
+      lower === 'undefined';
+    const cleanNum = trimmed.replace(/^room\s+/i, '').trim();
+    return {
+      number: isUnassigned ? '' : cleanNum,
+      isAssigned: !isUnassigned && Boolean(cleanNum),
+      type: (rawType || '').trim(),
+    };
+  };
 
-  const handleDatePresetChange = (preset: DateFilter) => {
-    setDateFilter(preset);
-    if (preset === 'ALL') {
+  const getBookingRooms = (booking: RoomBooking) => {
+    if (Array.isArray(booking.rooms) && booking.rooms.length > 0) {
+      return booking.rooms.map((r) =>
+        normalizeRoomItem(r.number ?? r.roomNumber, r.type ?? r.roomType ?? booking.room?.type)
+      );
+    }
+
+    const rawNumber = booking.room?.number || '';
+    if (rawNumber.includes(',')) {
+      return rawNumber
+        .split(',')
+        .map((part) => normalizeRoomItem(part, booking.room?.type));
+    }
+
+    return [normalizeRoomItem(rawNumber, booking.room?.type)];
+  };
+
+  const todayStr = useMemo(() => getRelativeDate(0), []);
+  const yesterdayStr = useMemo(() => getRelativeDate(-1), []);
+
+  const handleToggleToday = () => {
+    if (isToday) {
+      setIsToday(false);
+      setDateFilter('ALL');
       setCustomStartDate('');
       setCustomEndDate('');
-    } else if (preset === 'TODAY') {
-      const today = getRelativeDate(0);
-      setCustomStartDate(today);
-      setCustomEndDate(today);
-    } else if (preset === 'TOMORROW') {
-      const tomorrow = getRelativeDate(1);
-      setCustomStartDate(tomorrow);
-      setCustomEndDate(tomorrow);
-    } else if (preset === 'THIS_WEEK') {
-      setCustomStartDate(getRelativeDate(0));
-      setCustomEndDate(getRelativeDate(7));
-    } else if (preset === 'THIS_MONTH') {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = now.getMonth();
-      const monthStart = `${y}-${String(m + 1).padStart(2, '0')}-01`;
-      const lastDay = new Date(y, m + 1, 0).getDate();
-      const monthEnd = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-      setCustomStartDate(monthStart);
-      setCustomEndDate(monthEnd);
+    } else {
+      setIsToday(true);
+      setIsYesterday(false);
+      setDateFilter('TODAY');
+      setCustomStartDate(todayStr);
+      setCustomEndDate(todayStr);
     }
+    setCurrentPage(1);
+  };
+
+  const handleToggleYesterday = () => {
+    if (isYesterday) {
+      setIsYesterday(false);
+      setDateFilter('ALL');
+      setCustomStartDate('');
+      setCustomEndDate('');
+    } else {
+      setIsYesterday(true);
+      setIsToday(false);
+      setDateFilter('CUSTOM');
+      setCustomStartDate(yesterdayStr);
+      setCustomEndDate(yesterdayStr);
+    }
+    setCurrentPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setActiveTab('ALL');
+    setDateFilter('ALL');
+    setIsToday(false);
+    setIsYesterday(false);
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setSearchQuery('');
+    setCurrentPage(1);
   };
 
   // Persist bookings to localStorage whenever they change
@@ -134,7 +228,9 @@ function RoomBookingsContent() {
     return [
       { id: 'ALL' as const, label: 'All' },
       { id: 'RESERVED' as const, label: 'Reserved' },
+      { id: 'PARTIALLY_CHECKED_IN' as const, label: 'Partially Checked In' },
       { id: 'CHECKED_IN' as const, label: 'Checked In' },
+      { id: 'PARTIALLY_CHECKED_OUT' as const, label: 'Partially Checked Out' },
       { id: 'CHECKED_OUT' as const, label: 'Checked Out' },
       { id: 'CANCELLED' as const, label: 'Cancelled' },
       { id: 'NO_SHOW' as const, label: 'No-Show' },
@@ -164,8 +260,9 @@ function RoomBookingsContent() {
         const matchesRoom = b.room.number.toLowerCase().includes(q);
         const matchesPhone = b.guest.phone.toLowerCase().includes(q);
         const matchesEmail = b.guest.email.toLowerCase().includes(q);
+        const matchesPartner = (b.partnerName || '').toLowerCase().includes(q);
 
-        if (!matchesCode && !matchesName && !matchesRoom && !matchesPhone && !matchesEmail) {
+        if (!matchesCode && !matchesName && !matchesRoom && !matchesPhone && !matchesEmail && !matchesPartner) {
           return false;
         }
       }
@@ -193,28 +290,7 @@ function RoomBookingsContent() {
   };
 
   const handleCheckOutGuest = (bookingId: string) => {
-    const booking = bookings.find((b) => b.id === bookingId);
-    if (booking) {
-      const fin = getBookingFinancials(booking);
-      if (fin.balanceDue > 0) {
-        toast.error(
-          'Balance Outstanding',
-          `Cannot check out with an outstanding balance of Rs. ${fin.balanceDue.toLocaleString()}. Redirecting to folio page.`
-        );
-        router.push(`/reservations/${booking.id}`);
-        return;
-      }
-    }
-
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === bookingId) {
-          return { ...b, status: 'CHECKED_OUT' as const };
-        }
-        return b;
-      })
-    );
-    toast.celebrate('Guest Checked Out!', 'Reservation settled and completed.');
+    router.push(`/checkout?bookingId=${bookingId}`);
   };
 
   const handleMarkNoShow = (bookingId: string) => {
@@ -236,6 +312,18 @@ function RoomBookingsContent() {
         return (
           <span className="inline-block px-2 py-0.5 rounded-[3px] text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
             Checked In
+          </span>
+        );
+      case 'PARTIALLY_CHECKED_IN':
+        return (
+          <span className="inline-block px-2 py-0.5 rounded-[3px] text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800">
+            Partially Checked In
+          </span>
+        );
+      case 'PARTIALLY_CHECKED_OUT':
+        return (
+          <span className="inline-block px-2 py-0.5 rounded-[3px] text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800">
+            Partially Checked Out
           </span>
         );
       case 'RESERVED':
@@ -331,108 +419,200 @@ function RoomBookingsContent() {
       </div>
 
       {/* -----------------------------------------------------------------------
-          STATUS BUTTONS (BOX TYPE), DATE SELECTOR & SEARCH
+          MODERNIZED FILTER & SEARCH TOOLBAR
           ----------------------------------------------------------------------- */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pt-1">
-        {/* Left Side: Box-type Status Buttons (No Numbers) */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {statusTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition-all cursor-pointer select-none whitespace-nowrap',
-                  isActive
-                    ? 'bg-[#0B3D32] text-white border-[#0B3D32] shadow-2xs font-bold dark:bg-emerald-700 dark:border-emerald-700'
-                    : 'bg-white dark:bg-surface-card text-slate-700 dark:text-slate-300 border-slate-300 dark:border-border-default hover:bg-slate-50 dark:hover:bg-slate-800'
-                )}
+      {(() => {
+        const hasActiveFilters =
+          isToday ||
+          isYesterday ||
+          Boolean(customStartDate) ||
+          Boolean(customEndDate) ||
+          activeTab !== 'ALL' ||
+          Boolean(searchQuery.trim());
+
+        const isAllDates = !isToday && !isYesterday && !customStartDate && !customEndDate;
+
+        return (
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600 shadow-2xs dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 select-none">
+            {/* Left Controls: Page Size, Date Presets, Date Range, Status, Reset */}
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {/* Show entries */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Show</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Entries per page"
+                  className="h-8 px-2 border border-slate-200 dark:border-slate-700 rounded-md bg-slate-50/70 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 cursor-pointer transition-colors"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">entries</span>
+              </div>
+
+              <div className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-700/80" />
+
+              {/* Quick Date Preset Segmented Control */}
+              <div
+                className="inline-flex items-center rounded-md bg-slate-100/90 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700"
+                role="group"
+                aria-label="Quick date filter"
               >
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Right Side: Date Selector & Search Bar */}
-        <div className="flex items-center gap-2 flex-wrap self-start xl:self-auto w-full xl:w-auto">
-          {/* Date Selector */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Date Preset Dropdown */}
-            <select
-              value={dateFilter}
-              onChange={(e) => handleDatePresetChange(e.target.value as DateFilter)}
-              className="h-[30px] px-2.5 border border-slate-300 dark:border-border-default rounded-[3px] bg-white dark:bg-surface-card text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#0B3D32] cursor-pointer shadow-2xs"
-            >
-              <option value="ALL">All Dates</option>
-              <option value="TODAY">Today</option>
-              <option value="TOMORROW">Tomorrow</option>
-              <option value="THIS_WEEK">Next 7 Days</option>
-              <option value="THIS_MONTH">This Month</option>
-              <option value="CUSTOM">Custom Range</option>
-            </select>
-
-            {/* Date Inputs [From] to [To] */}
-            <div className="flex items-center gap-1.5 bg-white dark:bg-surface-card border border-slate-300 dark:border-border-default rounded-[3px] px-2.5 h-[30px] shadow-2xs">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <input
-                type="date"
-                value={customStartDate}
-                onChange={(e) => {
-                  setCustomStartDate(e.target.value);
-                  setDateFilter('CUSTOM');
-                }}
-                className="text-xs font-medium text-slate-800 dark:text-slate-200 bg-transparent focus:outline-none cursor-pointer"
-                title="Start Date"
-              />
-              <span className="text-slate-400 text-xs font-medium">to</span>
-              <input
-                type="date"
-                value={customEndDate}
-                onChange={(e) => {
-                  setCustomEndDate(e.target.value);
-                  setDateFilter('CUSTOM');
-                }}
-                className="text-xs font-medium text-slate-800 dark:text-slate-200 bg-transparent focus:outline-none cursor-pointer"
-                title="End Date"
-              />
-              {(customStartDate || customEndDate || dateFilter !== 'ALL') && (
                 <button
                   type="button"
-                  onClick={() => handleDatePresetChange('ALL')}
-                  title="Clear Date Filter"
-                  className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 ml-0.5 cursor-pointer transition-colors"
+                  onClick={() => {
+                    setIsToday(false);
+                    setIsYesterday(false);
+                    setDateFilter('ALL');
+                    setCustomStartDate('');
+                    setCustomEndDate('');
+                    setCurrentPage(1);
+                  }}
+                  className={cn(
+                    'h-7 px-2.5 rounded-[5px] text-xs font-medium transition-all cursor-pointer',
+                    isAllDates
+                      ? 'bg-white text-[#0B3D32] font-semibold shadow-2xs dark:bg-slate-700 dark:text-emerald-400'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  )}
+                >
+                  All Dates
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleToday}
+                  className={cn(
+                    'h-7 px-2.5 rounded-[5px] text-xs font-medium transition-all cursor-pointer',
+                    isToday
+                      ? 'bg-[#0B3D32] text-white font-semibold shadow-2xs dark:bg-emerald-600'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  )}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleYesterday}
+                  className={cn(
+                    'h-7 px-2.5 rounded-[5px] text-xs font-medium transition-all cursor-pointer',
+                    isYesterday
+                      ? 'bg-[#0B3D32] text-white font-semibold shadow-2xs dark:bg-emerald-600'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  )}
+                >
+                  Yesterday
+                </button>
+              </div>
+
+              {/* Unified Date Range Picker */}
+              <div className="inline-flex items-center h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 gap-1.5 focus-within:border-slate-400 dark:focus-within:border-slate-500 transition-all">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">From</span>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => {
+                    setCustomStartDate(e.target.value);
+                    setDateFilter(e.target.value || customEndDate ? 'CUSTOM' : 'ALL');
+                    setIsToday(false);
+                    setIsYesterday(false);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Start Date"
+                  title="Start Date"
+                  className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                />
+                <span className="text-slate-300 dark:text-slate-600 px-0.5">→</span>
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">To</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => {
+                    setCustomEndDate(e.target.value);
+                    setDateFilter(customStartDate || e.target.value ? 'CUSTOM' : 'ALL');
+                    setIsToday(false);
+                    setIsYesterday(false);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="End Date"
+                  title="End Date"
+                  className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                />
+              </div>
+
+              {/* Status Filter Dropdown */}
+              <div className="relative inline-flex items-center">
+                <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+                <select
+                  value={activeTab}
+                  onChange={(e) => {
+                    setActiveTab(e.target.value as StatusFilter);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Filter by stay status"
+                  title="Filter by stay status"
+                  className="h-8 pl-8 pr-7 border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 cursor-pointer transition-colors"
+                >
+                  {statusTabs.map((tab) => (
+                    <option key={tab.id} value={tab.id}>
+                      {tab.id === 'ALL' ? 'All Status' : tab.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Contextual Clear Filters Button */}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="h-8 px-2.5 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
+                  title="Reset all filters"
                 >
                   <X className="w-3.5 h-3.5" />
+                  <span>Reset</span>
                 </button>
               )}
             </div>
-          </div>
 
-          {/* Search Bar (compact, aligned to right) */}
-          <div className="relative w-full sm:w-52 shrink-0 sm:ml-auto">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search guest, room, ID..."
-              className="w-full h-[28px] rounded-[3px] border border-slate-300 dark:border-border-default bg-white dark:bg-surface-card pl-8 pr-7 text-xs font-medium text-slate-800 shadow-2xs focus:border-[#0B3D32] focus:outline-none focus:ring-1 focus:ring-[#0B3D32] dark:text-white dark:focus:border-emerald-500 placeholder:text-slate-400"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
+            {/* Right Controls: Clean Search Input (no placeholder) */}
+            <div className="flex items-center gap-2 w-full xl:w-auto justify-end">
+              <span className="text-slate-500 dark:text-slate-400 font-medium">Search:</span>
+              <div className="relative flex-1 sm:flex-initial">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Search reservations"
+                  className="h-8 w-full sm:w-52 pl-8 pr-7 border border-slate-200 dark:border-slate-700 rounded-md bg-slate-50/60 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* -----------------------------------------------------------------------
          ROOM BOOKINGS: TABLE VIEW
@@ -443,16 +623,18 @@ function RoomBookingsContent() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100/70 dark:border-slate-800 dark:bg-slate-900/80 text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                  <th className="py-3 px-4 w-12 text-center border-r border-slate-200/70 dark:border-slate-800">#</th>
-                  <th className="py-3 px-4 w-28 border-r border-slate-200/70 dark:border-slate-800">BOOKING ID</th>
-                  <th className="py-3 px-4 border-r border-slate-200/70 dark:border-slate-800">GUEST NAME</th>
-                  <th className="py-3 px-4 border-r border-slate-200/70 dark:border-slate-800">ROOM</th>
-                  <th className="py-3 px-4 border-r border-slate-200/70 dark:border-slate-800">STAY DATES</th>
-                  <th className="py-3 px-4 w-20 text-center border-r border-slate-200/70 dark:border-slate-800">NIGHTS</th>
-                  <th className="py-3 px-4 text-right border-r border-slate-200/70 dark:border-slate-800">CHARGES</th>
-                  <th className="py-3 px-4 text-right border-r border-slate-200/70 dark:border-slate-800">BALANCE DUE</th>
-                  <th className="py-3 px-4 w-32 border-r border-slate-200/70 dark:border-slate-800">STATUS</th>
-                  <th className="py-3 px-4 w-44 text-center">ACTION</th>
+                  <th className="py-3 px-4 w-14 text-center border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">S.N.</th>
+                  <th className="py-3 px-4 w-28 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">BOOKING ID</th>
+                  <th className="py-3 px-4 w-28 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">BOOKED ON</th>
+                  <th className="py-3 px-4 w-56 max-w-[220px] border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">GUEST / COMPANY</th>
+                  <th className="py-3 px-4 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">ROOM TYPE</th>
+                  <th className="py-3 px-4 w-24 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">ROOM NO.</th>
+                  <th className="py-3 px-4 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">CHECK-IN – CHECK-OUT</th>
+                  <th className="py-3 px-4 w-20 text-center border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">NIGHTS</th>
+                  <th className="py-3 px-4 text-right border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">TOTAL AMOUNT</th>
+                  <th className="py-3 px-4 text-right border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">AMOUNT DUE</th>
+                  <th className="py-3 px-4 w-32 border-r border-slate-200/70 dark:border-slate-800 whitespace-nowrap">STAY STATUS</th>
+                  <th className="py-3 px-4 w-44 text-center whitespace-nowrap">ACTION</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -462,7 +644,7 @@ function RoomBookingsContent() {
                   return (
                     <tr
                       key={booking.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      className="bg-white even:bg-[#F9FAFB] dark:bg-slate-900 dark:even:bg-slate-800/35 hover:bg-[#F1F5F9] dark:hover:bg-slate-800/70 transition-colors border-b border-slate-200 dark:border-slate-700/60"
                     >
                       <td className="py-3 px-4 text-center font-mono text-[11px] text-slate-400 border-r border-slate-100 dark:border-slate-800/60">
                         {(safeCurrentPage - 1) * pageSize + idx + 1}
@@ -475,36 +657,204 @@ function RoomBookingsContent() {
                           {booking.bookingCode}
                         </Link>
                       </td>
-                      <td className="py-3 px-4 border-r border-slate-100 dark:border-slate-800/60">
-                        <Link
-                          href={`/reservations/${booking.id}`}
-                          className="font-bold text-slate-900 hover:text-[#0B3D32] hover:underline dark:text-white dark:hover:text-emerald-400 block"
-                        >
-                          {booking.guest.firstName} {booking.guest.lastName}
-                        </Link>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-normal leading-tight mt-0.5 flex items-center gap-1.5 flex-wrap">
-                          <span>{booking.guest.phone || '—'}</span>
-                          {booking.guest.email && (
+                      <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800/60">
+                        {new Date(booking.bookingDate || booking.checkIn).toLocaleDateString('en-GB', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </td>
+                      <td className="py-3 px-4 w-56 max-w-[220px] border-r border-slate-100 dark:border-slate-800/60">
+                        {(() => {
+                          const isCorporate =
+                            booking.bookingSource === 'CORPORATE' || booking.partnerType === 'CORPORATE';
+                          const isTravelAgent =
+                            booking.bookingSource === 'TRAVEL_AGENT' || booking.partnerType === 'TRAVEL_AGENT';
+                          const isCompanyOrAgent = Boolean(booking.partnerName) && (isCorporate || isTravelAgent);
+                          const displayName = isCompanyOrAgent
+                            ? booking.partnerName
+                            : `${booking.guest.firstName} ${booking.guest.lastName}`.trim();
+
+                          const bookingTypeMeta = isCorporate
+                            ? {
+                              label: 'Corporate Booking',
+                              Icon: Building2,
+                              colorClass: 'text-blue-600 dark:text-blue-400',
+                            }
+                            : isTravelAgent
+                              ? {
+                                label: 'Travel Agent Booking',
+                                Icon: Plane,
+                                colorClass: 'text-purple-600 dark:text-purple-400',
+                              }
+                              : {
+                                label: 'Individual Booking',
+                                Icon: UserRound,
+                                colorClass: 'text-slate-400 dark:text-slate-500',
+                              };
+
+                          const BookingTypeIcon = bookingTypeMeta.Icon;
+
+                          return (
                             <>
-                              <span className="text-slate-300 dark:text-slate-600">·</span>
-                              <span className="text-slate-400 dark:text-slate-500">{booking.guest.email}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Link
+                                  href={`/reservations/${booking.id}`}
+                                  className="font-bold text-slate-900 hover:text-[#0B3D32] hover:underline dark:text-white dark:hover:text-emerald-400 truncate"
+                                >
+                                  {displayName}
+                                </Link>
+                                <span
+                                  title={bookingTypeMeta.label}
+                                  aria-label={bookingTypeMeta.label}
+                                  className="inline-flex items-center shrink-0"
+                                >
+                                  <BookingTypeIcon className={`w-3.5 h-3.5 ${bookingTypeMeta.colorClass}`} />
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-normal leading-tight mt-0.5 truncate">
+                                {booking.guest.phone || '—'}
+                              </div>
                             </>
-                          )}
-                          {booking.partnerName && (
-                            <>
-                              <span className="text-slate-300 dark:text-slate-600">·</span>
-                              <span className="text-[10px] font-bold text-[#0B3D32] dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1 py-0.2 rounded-[2px] border border-emerald-200 dark:border-emerald-800">
-                                {booking.partnerName}
-                              </span>
-                            </>
-                          )}
-                        </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap border-r border-slate-100 dark:border-slate-800/60">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          Room {booking.room.number}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">{booking.room.type} ({booking.room.acType})</div>
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">{booking.room.type}</span>{' '}
+                        <span className="text-[10px] text-slate-400 dark:text-slate-400">({booking.room.acType})</span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap border-r border-slate-100 dark:border-slate-800/60">
+                        {(() => {
+                          const roomsList = getBookingRooms(booking);
+                          const visibleRooms = roomsList.slice(0, 1);
+                          const remainingRooms = roomsList.slice(1);
+                          const isPopoverOpen = openRoomsPopoverId === booking.id;
+
+                          const formatRoomDisplay = (room: { number: string; isAssigned: boolean }, includePrefix = true) =>
+                            room.isAssigned ? (includePrefix ? `Room ${room.number}` : room.number) : 'Not Assigned';
+
+                          return (
+                            <div className="flex flex-col items-start gap-0.5">
+                              {roomsList.length === 1 ? (
+                                roomsList[0].isAssigned ? (
+                                  <span className="font-semibold text-slate-900 dark:text-white">
+                                    {formatRoomDisplay(roomsList[0])}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                                    Not Assigned
+                                  </span>
+                                )
+                              ) : (
+                                <>
+                                  <span className="font-semibold text-slate-900 dark:text-white">
+                                    {visibleRooms.map((r, i) => (
+                                      <React.Fragment key={i}>
+                                        {i > 0 && <span className="text-slate-400 font-normal">, </span>}
+                                        <span
+                                          className={
+                                            r.isAssigned
+                                              ? undefined
+                                              : 'text-amber-700 dark:text-amber-400 font-medium'
+                                          }
+                                        >
+                                          {formatRoomDisplay(r, i === 0 || !r.isAssigned)}
+                                        </span>
+                                      </React.Fragment>
+                                    ))}
+                                  </span>
+
+                                  {remainingRooms.length > 0 && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        data-rooms-popover="trigger"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setOpenMenuId(null);
+                                          if (isPopoverOpen) {
+                                            setOpenRoomsPopoverId(null);
+                                            setRoomsPopoverPos(null);
+                                          } else {
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            const popoverWidth = 240;
+                                            const left = Math.min(
+                                              window.innerWidth - popoverWidth - 12,
+                                              Math.max(8, rect.left)
+                                            );
+                                            const spaceBelow = window.innerHeight - rect.bottom;
+                                            const estimatedHeight = Math.min(240, 44 + remainingRooms.length * 32);
+                                            const top =
+                                              spaceBelow < estimatedHeight + 12
+                                                ? Math.max(8, rect.top - estimatedHeight - 6)
+                                                : rect.bottom + 6;
+                                            setRoomsPopoverPos({ top, left });
+                                            setOpenRoomsPopoverId(booking.id);
+                                          }
+                                        }}
+                                        aria-expanded={isPopoverOpen}
+                                        aria-label={`Show ${remainingRooms.length} more rooms`}
+                                        className={cn(
+                                          'inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer border',
+                                          isPopoverOpen
+                                            ? 'bg-[#0B3D32] text-white border-[#0B3D32] dark:bg-emerald-600 dark:border-emerald-600'
+                                            : 'bg-slate-100 text-[#0B3D32] border-slate-200 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-emerald-400 dark:border-slate-700 dark:hover:bg-slate-700'
+                                        )}
+                                      >
+                                        +{remainingRooms.length} more
+                                      </button>
+
+                                      {isPopoverOpen &&
+                                        roomsPopoverPos &&
+                                        typeof document !== 'undefined' &&
+                                        createPortal(
+                                          <div
+                                            data-rooms-popover="panel"
+                                            style={{ top: `${roomsPopoverPos.top}px`, left: `${roomsPopoverPos.left}px` }}
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="fixed z-[9999] w-60 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl overflow-hidden text-left"
+                                          >
+                                            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50">
+                                              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                                Rooms ({roomsList.length} Total)
+                                              </span>
+                                              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                                +{remainingRooms.length} more
+                                              </span>
+                                            </div>
+                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60">
+                                              {remainingRooms.map((rem, idx) => (
+                                                <div
+                                                  key={idx}
+                                                  className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                                                >
+                                                  <span
+                                                    className={
+                                                      rem.isAssigned
+                                                        ? 'font-semibold text-slate-800 dark:text-slate-100'
+                                                        : 'font-medium text-amber-700 dark:text-amber-400'
+                                                    }
+                                                  >
+                                                    {rem.isAssigned ? `Room ${rem.number}` : 'Not Assigned'}
+                                                  </span>
+                                                  {rem.type && (
+                                                    <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[120px]">
+                                                      {rem.type}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          </div>,
+                                          document.body
+                                        )}
+                                    </>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800/60">
                         {new Date(booking.checkIn).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} –{' '}
@@ -517,99 +867,166 @@ function RoomBookingsContent() {
                         Rs. {financials.totalCharges.toLocaleString()}
                       </td>
                       <td className="py-3 px-4 text-right font-mono border-r border-slate-100 dark:border-slate-800/60">
-                        {financials.balanceDue > 0 ? (
-                          <span className="font-medium text-rose-600 dark:text-rose-400">
-                            Rs. {financials.balanceDue.toLocaleString()}
-                          </span>
-                        ) : (
-                          <span className="inline-block px-1.5 py-0.2 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                            Paid
-                          </span>
-                        )}
+                        <span
+                          className={
+                            financials.balanceDue > 0
+                              ? 'font-medium text-rose-600 dark:text-rose-400'
+                              : 'font-normal text-emerald-600 dark:text-emerald-400'
+                          }
+                        >
+                          Rs. {Math.max(0, financials.balanceDue).toLocaleString()}
+                        </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap border-r border-slate-100 dark:border-slate-800/60">
                         {renderStatusBadge(booking.status)}
                       </td>
                       <td className="py-2.5 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
-                          {/* 1. Details Icon Button */}
-                          <Link
-                            href={`/reservations/${booking.id}`}
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-[3px] border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 cursor-pointer"
-                            title="View Details & Folio"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Link>
-
-                          {/* 2. Solid Primary Action (Check In or Check Out) */}
-                          {booking.status === 'RESERVED' && (
-                            <button
-                              type="button"
-                              onClick={() => handleCheckInGuest(booking.id)}
-                              className="px-2.5 py-1 rounded-[3px] bg-[#0B3D32] hover:bg-[#093027] text-white text-xs font-bold transition-colors dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer shadow-2xs"
-                              title="Check in guest today"
-                            >
-                              Check In
-                            </button>
-                          )}
-
-                          {booking.status === 'CHECKED_IN' && (
-                            <button
-                              type="button"
-                              onClick={() => handleCheckOutGuest(booking.id)}
-                              className="px-2.5 py-1 rounded-[3px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer shadow-2xs"
-                              title="Check out & settle"
-                            >
-                              Check Out
-                            </button>
-                          )}
-
-                          {/* 3. Three-Dots (⋮) Menu for Secondary Actions */}
-                          {booking.status === 'RESERVED' && (
-                            <div className="relative">
+                          {/* 1. Fixed-width Primary Action Slot: Check In / Check Out */}
+                          <div className="w-[86px] h-[25px] shrink-0 flex items-center justify-center">
+                            {booking.status === 'RESERVED' ? (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenMenuId(openMenuId === booking.id ? null : booking.id);
-                                }}
-                                className="inline-flex items-center justify-center w-7 h-7 rounded-[3px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                                title="More options"
+                                onClick={() => handleCheckInGuest(booking.id)}
+                                className="w-full h-[25px] px-2 inline-flex items-center justify-center gap-1 rounded-[2px] bg-[#f39c12] hover:bg-[#e08e0b] text-white text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs"
+                                title="Check in guest today"
                               >
-                                <MoreVertical className="w-3.5 h-3.5" />
+                                <DoorOpen className="w-3 h-3 shrink-0" />
+                                <span>Check In</span>
                               </button>
+                            ) : booking.status === 'CHECKED_IN' ||
+                              booking.status === 'PARTIALLY_CHECKED_IN' ||
+                              booking.status === 'PARTIALLY_CHECKED_OUT' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCheckOutGuest(booking.id)}
+                                className="w-full h-[25px] px-2 inline-flex items-center justify-center gap-1 rounded-[2px] bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs"
+                                title="Check out & settle"
+                              >
+                                <LogOut className="w-3 h-3 shrink-0" />
+                                <span>Check Out</span>
+                              </button>
+                            ) : (
+                              <span className="w-full h-[25px]" aria-hidden="true" />
+                            )}
+                          </div>
 
-                              {openMenuId === booking.id && (
+                          {/* 2. View Icon-Only Button (25px x 25px compact) */}
+                          <Link
+                            href={`/reservations/${booking.id}`}
+                            className="w-[25px] h-[25px] shrink-0 inline-flex items-center justify-center rounded-[2px] bg-[#00c0ef] hover:bg-[#00acd6] text-white transition-colors cursor-pointer shadow-2xs"
+                            title="View Details & Folio"
+                            aria-label="View Details & Folio"
+                          >
+                            <Eye className="w-3 h-3" />
+                          </Link>
+
+                          {/* 3. More Dropdown Button */}
+                          <div className="relative shrink-0">
+                            <button
+                              type="button"
+                              data-action-menu="trigger"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenRoomsPopoverId(null);
+                                setRoomsPopoverPos(null);
+                                if (openMenuId === booking.id) {
+                                  setOpenMenuId(null);
+                                  setMenuPos(null);
+                                } else {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const menuWidth = 176;
+                                  const left = Math.min(
+                                    window.innerWidth - menuWidth - 12,
+                                    Math.max(8, rect.right - menuWidth)
+                                  );
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const estimatedHeight = booking.status === 'RESERVED' ? 168 : 88;
+                                  const top =
+                                    spaceBelow < estimatedHeight + 12
+                                      ? Math.max(8, rect.top - estimatedHeight - 4)
+                                      : rect.bottom + 4;
+                                  setMenuPos({ top, left });
+                                  setOpenMenuId(booking.id);
+                                }
+                              }}
+                              aria-expanded={openMenuId === booking.id}
+                              className="h-[25px] px-2 inline-flex items-center justify-center gap-1 rounded-[2px] bg-[#3c8dbc] hover:bg-[#367fa9] text-white text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs"
+                              title="More actions"
+                            >
+                              <span>More</span>
+                              <ChevronDown className="w-3 h-3 shrink-0" />
+                            </button>
+
+                            {openMenuId === booking.id &&
+                              menuPos &&
+                              typeof document !== 'undefined' &&
+                              createPortal(
                                 <div
-                                  className="absolute right-0 top-full mt-1 z-30 w-38 rounded-[3px] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-lg py-1 text-left text-xs divide-y divide-slate-100 dark:divide-slate-800/80"
+                                  data-action-menu="panel"
+                                  style={{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }}
+                                  className="fixed z-[9999] w-44 rounded-md border border-slate-200/90 bg-white dark:border-slate-700 dark:bg-slate-900 shadow-lg py-1.5 text-left text-xs"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setOpenMenuId(null);
-                                      handleMarkNoShow(booking.id);
+                                      setMenuPos(null);
+                                      router.push(`/booking?bookingId=${booking.id}`);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 font-semibold transition-colors"
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 font-normal transition-colors cursor-pointer"
                                   >
-                                    <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
-                                    <span>Mark No-Show</span>
+                                    <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                                    <span>Edit Reservation</span>
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setOpenMenuId(null);
-                                      handleCancelBooking(booking.id);
+                                      setMenuPos(null);
+                                      router.push(`/reservations/${booking.id}`);
+                                      setTimeout(() => {
+                                        if (typeof window !== 'undefined') window.print();
+                                      }, 400);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-semibold transition-colors"
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 font-normal transition-colors cursor-pointer"
                                   >
-                                    <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                                    <span>Cancel Booking</span>
+                                    <Printer className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                                    <span>Print Confirmation</span>
                                   </button>
-                                </div>
+                                  {booking.status === 'RESERVED' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          setMenuPos(null);
+                                          handleMarkNoShow(booking.id);
+                                        }}
+                                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 font-normal transition-colors cursor-pointer"
+                                      >
+                                        <UserX className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                                        <span>Mark as No-Show</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          setMenuPos(null);
+                                          handleCancelBooking(booking.id);
+                                        }}
+                                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-rose-500 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800/80 font-normal transition-colors cursor-pointer"
+                                      >
+                                        <XCircle className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 shrink-0" />
+                                        <span>Cancel Reservation</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>,
+                                document.body
                               )}
-                            </div>
-                          )}
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -618,7 +1035,7 @@ function RoomBookingsContent() {
 
                 {filteredBookings.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="py-12 text-center text-xs text-slate-400">
+                    <td colSpan={12} className="py-12 text-center text-xs text-slate-400">
                       No room bookings found matching your selected filters.
                     </td>
                   </tr>
@@ -861,28 +1278,8 @@ function RoomBookingsContent() {
           DATATABLES PAGINATION FOOTER
           ----------------------------------------------------------------------- */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 pt-1 select-none">
-        {/* Left side: Show Entries per page + Entries summary */}
+        {/* Left side: Entries summary */}
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-            <span className="text-slate-500 font-medium text-[11px]">Show</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="h-[28px] px-2 border border-slate-300 dark:border-border-default rounded-[3px] bg-white dark:bg-surface-card text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#0B3D32] cursor-pointer shadow-2xs"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-            <span className="text-slate-500 font-medium text-[11px]">entries per page</span>
-          </div>
-
-          <span className="text-slate-300 dark:text-slate-600 hidden sm:inline">|</span>
-
           <div>
             Showing{' '}
             <strong className="text-slate-800 dark:text-slate-200">

@@ -2,8 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { BackButton } from '@/components/common/BackButton';
 import {
   LogOut,
@@ -24,6 +25,7 @@ import {
   Award,
   Percent,
   Info,
+  Printer,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
@@ -34,6 +36,11 @@ import {
   getBookingFinancials,
   getRelativeDate,
   performCheckOut,
+  getNormalizedBookingRooms,
+  deriveReservationStatusFromRooms,
+  appendReservationActivity,
+  findBooking,
+  syncRoomStatuses,
 } from '../reservations/reservationsData';
 import {
   checkAndApplyCheckoutUpgrade,
@@ -50,11 +57,16 @@ type TabFilter = 'ALL' | 'TODAY' | 'TOMORROW' | 'WEEK' | 'IN_HOUSE' | 'DUE' | 'C
 
 function CheckOutListContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const hasAutoOpenedRef = useRef(false);
 
   const todayStr = useMemo(() => getRelativeDate(0), []);
   const tomorrowStr = useMemo(() => getRelativeDate(1), []);
 
   const [bookings, setBookings] = useState<RoomBooking[]>(() => loadBookingsFromStorage());
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [selectedRoomsForCheckout, setSelectedRoomsForCheckout] = useState<string[]>([]);
+  const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
 
   // Filter states
   const [activeTab, setActiveTab] = useState<TabFilter>('TODAY');
@@ -157,9 +169,23 @@ function CheckOutListContent() {
   }, [checkOutList, safeCurrentPage, pageSize]);
 
   // Open Checkout Modal
-  const handleOpenCheckOut = (b: RoomBooking) => {
+  const handleOpenCheckOut = (b: RoomBooking, preselectRoom?: string) => {
     const fin = getBookingFinancials(b);
+    const rooms = getNormalizedBookingRooms(b);
+    const checkedInRoomNumbers = rooms
+      .filter((r) => r.status === 'CHECKED_IN' && r.number)
+      .map((r) => r.number!);
+
     setSelectedBookingForCheckOut(b);
+    setCheckoutStep(1);
+    setIsSubmittingCheckout(false);
+    setSelectedRoomsForCheckout(
+      preselectRoom && checkedInRoomNumbers.includes(preselectRoom)
+        ? [preselectRoom]
+        : checkedInRoomNumbers.length > 0
+        ? checkedInRoomNumbers
+        : [b.room.number]
+    );
     setApplyMembershipDiscount(false); // ALWAYS unchecked by default!
     setSettlementAmount(fin.balanceDue);
     setSettlementMethod('CASH');
@@ -184,15 +210,32 @@ function CheckOutListContent() {
     }
   };
 
-  // Submit Checkout & Settle
+  // Auto-open dedicated checkout workflow when navigated with ?bookingId=...
+  useEffect(() => {
+    if (hasAutoOpenedRef.current) return;
+    const bookingIdParam = searchParams.get('bookingId');
+    const roomParam = searchParams.get('room') || undefined;
+    if (bookingIdParam && bookings.length > 0) {
+      const target = findBooking(bookings, bookingIdParam);
+      if (target) {
+        hasAutoOpenedRef.current = true;
+        handleOpenCheckOut(target, roomParam);
+      }
+    }
+  }, [searchParams, bookings]);
+
+  // Submit Checkout & Settle (Supports both full and room-wise partial checkout)
   const handleConfirmCheckOut = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBookingForCheckOut) return;
+    if (!selectedBookingForCheckOut || isSubmittingCheckout) return;
+    setIsSubmittingCheckout(true);
 
     const guestName = `${selectedBookingForCheckOut.guest.firstName} ${selectedBookingForCheckOut.guest.lastName}`.trim();
     const isCorp = selectedBookingForCheckOut.bookingSource === 'CORPORATE';
+    const now = new Date();
+    const checkoutStamp = `${getRelativeDate(0)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    const { updatedBookings } = performCheckOut(bookings, selectedBookingForCheckOut.id, {
+    const { updatedBookings: settledBookings } = performCheckOut(bookings, selectedBookingForCheckOut.id, {
       settlementAmount: Number(settlementAmount) || 0,
       paymentMethod: settlementMethod,
       receivedFrom: isCorp ? settlementReceivedFrom : undefined,
@@ -200,11 +243,36 @@ function CheckOutListContent() {
       allocatedTo: isCorp ? settlementAllocatedTo : 'GUEST_FOLIO',
       transactionReference: settlementTxRef.trim() || undefined,
       notes: settlementNotes.trim() || undefined,
-      housekeepingNotes: `Checkout completed for ${guestName}. Room sent for cleaning.`,
+      housekeepingNotes: `Checkout completed for ${selectedRoomsForCheckout.join(', ') || guestName}. Room(s) sent for cleaning.`,
+    });
+
+    // Apply room-wise partial/full status derivation & activity log
+    const updatedBookings = settledBookings.map((b) => {
+      if (b.id !== selectedBookingForCheckOut.id) return b;
+      const rooms = getNormalizedBookingRooms(b).map((r) => {
+        if (r.number && selectedRoomsForCheckout.includes(r.number) && r.status !== 'CHECKED_OUT') {
+          return { ...r, status: 'CHECKED_OUT' as const, actualCheckOutAt: checkoutStamp };
+        }
+        return r;
+      });
+      const derivedStatus = deriveReservationStatusFromRooms(rooms, 'CHECKED_OUT');
+      return {
+        ...b,
+        status: derivedStatus,
+        actualCheckOutAt: derivedStatus === 'CHECKED_OUT' ? checkoutStamp : b.actualCheckOutAt,
+        rooms,
+        activityHistory: appendReservationActivity(b, {
+          actor: 'Front Desk',
+          action: derivedStatus === 'PARTIALLY_CHECKED_OUT' ? 'Partial Checkout Completed' : 'Checkout Completed',
+          reference: selectedRoomsForCheckout.map((num) => `Room ${num}`).join(', ') || b.bookingCode,
+          description: `Checked out ${selectedRoomsForCheckout.length} room(s) (${selectedRoomsForCheckout.join(', ')}). Reservation status: ${derivedStatus.replace(/_/g, ' ')}.`,
+        }),
+      };
     });
 
     setBookings(updatedBookings);
     saveBookingsToStorage(updatedBookings);
+    syncRoomStatuses(updatedBookings);
 
     // If payment allocated to corporate company account, update corporate statement and ledger
     if (
@@ -700,6 +768,20 @@ function CheckOutListContent() {
       {selectedBookingForCheckOut && (() => {
         const b = selectedBookingForCheckOut;
         const fin = getBookingFinancials(b);
+        const roomsList = getNormalizedBookingRooms(b);
+        const checkedInRooms = roomsList.filter((r) => r.status === 'CHECKED_IN' && r.number);
+        const pendingCharges = (b.folioEntries || []).filter((e) => e.status === 'PENDING');
+
+        // Dynamic department breakdown (Step 1: Review Charges)
+        const deptTotals: Record<string, number> = {};
+        deptTotals['Room Charges'] = fin.roomCharges;
+        if (fin.cafeTotal > 0) deptTotals['Café'] = fin.cafeTotal;
+        (b.folioEntries || [])
+          .filter((e) => e.status === 'POSTED')
+          .forEach((e) => {
+            deptTotals[e.department] = (deptTotals[e.department] || 0) + (e.amount || 0);
+          });
+
         const configuredTiers = getMembershipTiers();
         const guestCompletedMetrics = calculateGuestCompletedNightsAndStays(b.guest, bookings);
         const guestTier = determineEligibleTier(guestCompletedMetrics.completedNights, configuredTiers);
@@ -711,33 +793,137 @@ function CheckOutListContent() {
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs overflow-y-auto"
             onClick={() => setSelectedBookingForCheckOut(null)}
           >
             <div
-              className="w-full max-w-lg rounded-[4px] bg-white dark:bg-surface-card border border-slate-300 dark:border-border-default shadow-2xl overflow-hidden"
+              className="w-full max-w-2xl my-4 rounded-md bg-white dark:bg-surface-card border border-slate-300 dark:border-border-default shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Modal Header */}
-              <div className="px-4 py-3 border-b border-slate-200 dark:border-border-default bg-slate-50/80 dark:bg-slate-800/60 flex items-center justify-between">
+              {/* Checkout Header */}
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-border-default bg-slate-50/80 dark:bg-slate-800/60 flex items-start justify-between gap-3 shrink-0">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase font-heading">
-                    Check-Out Settlement · Room {b.room.number}
-                  </h3>
-                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                    {b.guest.firstName} {b.guest.lastName} · {b.bookingCode}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase font-heading">
+                      Guest Checkout · {b.bookingCode}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                      {b.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span>
+                      <strong>{b.partnerName && (b.bookingSource === 'CORPORATE' || b.bookingSource === 'TRAVEL_AGENT') ? b.partnerName : `${b.guest.firstName} ${b.guest.lastName}`}</strong>
+                    </span>
+                    <span>Rooms: {roomsList.length > 1 ? `${roomsList.length} rooms` : `Room ${b.room.number}`}</span>
+                    <span>Check-In: {b.actualCheckInAt || b.checkIn}</span>
+                    <span>Expected Out: {b.checkOut}</span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedBookingForCheckOut(null)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => typeof window !== 'undefined' && window.print()}
+                    className="h-7 px-2.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3 h-3" />
+                    <span>Print Invoice</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBookingForCheckOut(null)}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
-              <form onSubmit={handleConfirmCheckOut} className="p-4 space-y-3.5 text-xs">
+              <form onSubmit={handleConfirmCheckOut} className="p-4 space-y-3.5 text-xs overflow-y-auto">
+                {/* Step 1: Review Charges by Department & Room-wise Partial Checkout */}
+                <div className="rounded-md border border-slate-200 dark:border-border-default bg-white dark:bg-slate-900/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                      Step 1 · Review Charges by Department
+                    </span>
+                    <Link
+                      href={`/reservations/${b.id}`}
+                      className="text-[11px] font-semibold text-[#0B3D32] dark:text-emerald-400 hover:underline"
+                    >
+                      View Full Folio →
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                    {Object.entries(deptTotals).map(([dept, amt]) => (
+                      <div key={dept} className="rounded bg-slate-50 dark:bg-slate-800/60 px-2.5 py-1.5 border border-slate-100 dark:border-slate-700/60">
+                        <span className="text-[10px] text-slate-500 block">{dept}</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                          Rs. {amt.toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Room-wise Partial Checkout Selector (when multiple rooms are checked in) */}
+                {checkedInRooms.length > 1 && (
+                  <div className="rounded-md border border-slate-200 dark:border-border-default bg-slate-50/70 dark:bg-slate-900/40 p-3 space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 block">
+                      Rooms to Check Out ({selectedRoomsForCheckout.length} of {checkedInRooms.length} selected)
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {checkedInRooms.map((r) => {
+                        const num = r.number!;
+                        const isSelected = selectedRoomsForCheckout.includes(num);
+                        return (
+                          <label
+                            key={num}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs cursor-pointer',
+                              isSelected
+                                ? 'bg-[#0B3D32] text-white border-[#0B3D32]'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() =>
+                                setSelectedRoomsForCheckout((prev) =>
+                                  prev.includes(num) ? prev.filter((x) => x !== num) : [...prev, num]
+                                )
+                              }
+                              className="sr-only"
+                            />
+                            <span>Room {num}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 2: Verify Pending Department Charges */}
+                {pendingCharges.length > 0 && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50/80 dark:border-amber-800 dark:bg-amber-950/30 p-3 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold text-xs">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>Step 2 · {pendingCharges.length} Pending Department Charge(s) Detected</span>
+                    </div>
+                    <div className="space-y-1 text-[11px] text-amber-700 dark:text-amber-400">
+                      {pendingCharges.map((pc) => (
+                        <div key={pc.id} className="flex justify-between">
+                          <span>
+                            {pc.department} ({pc.referenceNumber}) · Room {pc.roomNumber}: {pc.description}
+                          </span>
+                          <span className="font-mono font-semibold">Rs. {pc.amount.toLocaleString()}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 3: Guest Membership & Final Settlement */}
                 {/* Guest Membership Information Card & Manual Checkbox */}
                 <div className="rounded-[3px] border border-slate-200 dark:border-border-default bg-slate-50/80 dark:bg-slate-900/40 p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -997,9 +1183,10 @@ function CheckOutListContent() {
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 rounded-[3px] bg-[#0B3D32] hover:bg-[#093027] text-white text-xs font-bold shadow-2xs dark:bg-emerald-700 dark:hover:bg-emerald-600 cursor-pointer"
+                    disabled={isSubmittingCheckout}
+                    className="px-4 py-1.5 rounded-[3px] bg-[#0B3D32] hover:bg-[#093027] disabled:opacity-50 text-white text-xs font-bold shadow-2xs dark:bg-emerald-700 dark:hover:bg-emerald-600 cursor-pointer"
                   >
-                    Complete Check-Out
+                    {isSubmittingCheckout ? 'Completing...' : 'Complete Check-Out'}
                   </button>
                 </div>
               </form>

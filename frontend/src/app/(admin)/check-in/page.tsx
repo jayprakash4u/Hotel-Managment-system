@@ -61,6 +61,69 @@ export interface FormRoomRow {
   rate: number;
   discount: number;
   guestsCount: number;
+  adultsCount?: number;
+  childrenCount?: number;
+  occupantName?: string;
+  occupantPhone?: string;
+  occupant2Name?: string;
+  occupant2Phone?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+}
+
+function formatStayDates(inStr: string, outStr: string): string {
+  try {
+    const parse = (str: string) => {
+      const parts = str.split('-');
+      if (parts.length === 3) {
+        const year = parseInt(parts[0], 10);
+        const month = parseInt(parts[1], 10) - 1;
+        const day = parseInt(parts[2], 10);
+        return new Date(year, month, day);
+      }
+      return new Date(str);
+    };
+    const inDate = parse(inStr);
+    const outDate = parse(outStr);
+    const inMonth = inDate.toLocaleDateString('en-US', { month: 'short' });
+    const inDay = String(inDate.getDate()).padStart(2, '0');
+    const outMonth = outDate.toLocaleDateString('en-US', { month: 'short' });
+    const outDay = String(outDate.getDate()).padStart(2, '0');
+    return `${inMonth} ${inDay} - ${outMonth} ${outDay}`;
+  } catch {
+    return `${inStr} - ${outStr}`;
+  }
+}
+
+function calculateStayNights(inStr: string, outStr: string): number {
+  try {
+    const inDate = new Date(inStr);
+    const outDate = new Date(outStr);
+    const diffMs = outDate.getTime() - inDate.getTime();
+    const n = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+    return Math.max(1, isNaN(n) ? 1 : n);
+  } catch {
+    return 1;
+  }
+}
+
+function addDaysToDate(dateStr: string, days: number): string {
+  try {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const dt = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${dt}`;
+    }
+    const d = new Date(dateStr);
+    d.setDate(d.getDate() + days);
+    return d.toISOString().split('T')[0];
+  } catch {
+    return dateStr;
+  }
 }
 
 const ID_DOCUMENT_TYPES = [
@@ -373,19 +436,25 @@ function CheckInDeskContent() {
       const roomObj = AVAILABLE_ROOMS_CATALOG.find((r) => r.id === item.roomId) || AVAILABLE_ROOMS_CATALOG[0];
       const rateNum = Number(item.rate) || 0;
       const discountNum = Number(item.discount) || 0;
-      const rowSubtotal = rateNum * nights;
+      const rowIn = item.checkInDate || checkInDate;
+      const rowOut = item.checkOutDate || checkOutDate;
+      const rowNights = calculateStayNights(rowIn, rowOut);
+      const rowSubtotal = rateNum * rowNights;
       const rowTotal = Math.max(0, rowSubtotal - discountNum);
       const avail = checkRoomAvailability(roomObj, item.id);
       return {
         ...item,
         roomObj,
+        rowIn,
+        rowOut,
+        rowNights,
         subtotal: rowSubtotal,
         total: rowTotal,
         isAvailable: avail.isAvailable,
         availabilityStatus: avail,
       };
     });
-  }, [roomItems, nights, bookings, checkInDate, checkOutDate, linkedBooking, paramBookingId]);
+  }, [roomItems, bookings, checkInDate, checkOutDate, linkedBooking, paramBookingId]);
 
   // Aggregate Totals across all room rows
   const subtotal = useMemo(() => {
@@ -400,9 +469,17 @@ function CheckInDeskContent() {
     return Math.max(0, subtotal - totalDiscount);
   }, [subtotal, totalDiscount]);
 
-  const totalGuests = useMemo(() => {
-    return roomRowsCalculated.reduce((sum, r) => sum + (Number(r.guestsCount) || 1), 0);
+  const totalAdults = useMemo(() => {
+    return roomRowsCalculated.reduce((sum, r) => sum + (Number(r.adultsCount ?? r.guestsCount) || 1), 0);
   }, [roomRowsCalculated]);
+
+  const totalChildren = useMemo(() => {
+    return roomRowsCalculated.reduce((sum, r) => sum + (Number(r.childrenCount) || 0), 0);
+  }, [roomRowsCalculated]);
+
+  const totalGuests = useMemo(() => {
+    return totalAdults + totalChildren;
+  }, [totalAdults, totalChildren]);
 
   const discountPercent = useMemo(() => {
     if (subtotal <= 0) return 0;
@@ -415,6 +492,247 @@ function CheckInDeskContent() {
   const selectedRoomId = roomItems[0]?.roomId || 'rm-101';
   const customRate = roomItems[0]?.rate || 3500;
   const discount = totalDiscount;
+
+  // Selected Room Rows & Stay Dates Popover State
+  const [selectedRoomRowIds, setSelectedRoomRowIds] = useState<string[]>([]);
+  const [editingStayDatesRowId, setEditingStayDatesRowId] = useState<string | null>(null);
+
+  const toggleSelectAllRoomRows = () => {
+    if (selectedRoomRowIds.length === roomItems.length) {
+      setSelectedRoomRowIds([]);
+    } else {
+      setSelectedRoomRowIds(roomItems.map((r) => r.id));
+    }
+  };
+
+  const toggleSelectRoomRow = (id: string) => {
+    setSelectedRoomRowIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  // Add New Room Modal State
+  const [isAddRoomModalOpen, setIsAddRoomModalOpen] = useState(false);
+  const [modalCheckIn, setModalCheckIn] = useState<string>(checkInDate);
+  const [modalCheckOut, setModalCheckOut] = useState<string>(checkOutDate);
+  const [modalNights, setModalNights] = useState<number>(nights || 1);
+  const [modalRoomType, setModalRoomType] = useState<string>('');
+  const [modalAdults, setModalAdults] = useState<number>(2);
+  const [modalChildren, setModalChildren] = useState<number>(0);
+  const [modalRoomCount, setModalRoomCount] = useState<number>(1);
+
+  const modalAvailableRoomTypes = useMemo(() => {
+    const types = new Set<string>();
+    AVAILABLE_ROOMS_CATALOG.forEach((r) => {
+      if (r.type) types.add(r.type);
+    });
+    return Array.from(types);
+  }, []);
+
+  const handleOpenAddRoomModal = () => {
+    setModalCheckIn(checkInDate);
+    setModalCheckOut(checkOutDate);
+    setModalNights(nights || 1);
+    const initialType = AVAILABLE_ROOMS_CATALOG[0]?.type || '';
+    setModalRoomType(initialType);
+    const match = AVAILABLE_ROOMS_CATALOG.find((r) => r.type === initialType);
+    setModalAdults(match?.maxAdults || match?.capacity || 2);
+    setModalChildren(0);
+    setModalRoomCount(1);
+    setIsAddRoomModalOpen(true);
+  };
+
+  const handleConfirmAddRoomFromModal = () => {
+    if (!modalRoomType) {
+      toast.warning('Select Room Type', 'Please choose a room type.');
+      return;
+    }
+
+    const countToAdd = Math.max(1, modalRoomCount || 1);
+    const allOfType = AVAILABLE_ROOMS_CATALOG.filter((r) => r.type === modalRoomType);
+    if (allOfType.length === 0) {
+      toast.warning('Invalid Room Type', 'No rooms found for this category.');
+      return;
+    }
+
+    const computedCheckOut = modalCheckOut > modalCheckIn ? modalCheckOut : addDaysToDate(modalCheckIn, modalNights);
+    const templateRoom = allOfType[0];
+    const effectiveAdults = modalAdults > 0 ? modalAdults : (templateRoom.capacity || 2);
+
+    const newRows: FormRoomRow[] = [];
+    const usedRoomIds = new Set(roomItems.map((r) => r.roomId));
+
+    for (let i = 0; i < countToAdd; i++) {
+      const assignable = allOfType.find((r) => !usedRoomIds.has(r.id) && checkRoomAvailability(r).isAvailable)
+        || allOfType.find((r) => !usedRoomIds.has(r.id))
+        || allOfType[i % allOfType.length];
+
+      usedRoomIds.add(assignable.id);
+
+      newRows.push({
+        id: `row-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+        roomId: assignable.id,
+        rate: assignable.pricePerNight,
+        discount: 0,
+        guestsCount: effectiveAdults + modalChildren,
+        adultsCount: effectiveAdults,
+        childrenCount: modalChildren,
+        checkInDate: modalCheckIn,
+        checkOutDate: computedCheckOut,
+        occupantName: '',
+        occupantPhone: '',
+      });
+    }
+
+    setRoomItems((prev) => [...prev, ...newRows]);
+    toast.success(
+      'Rooms Added',
+      countToAdd === 1
+        ? `Added 1 ${modalRoomType} room to check-in.`
+        : `Added ${countToAdd} ${modalRoomType} rooms to check-in.`
+    );
+    setIsAddRoomModalOpen(false);
+  };
+
+  // Attach / Add Guest Modal State
+  const [isAttachGuestsModalOpen, setIsAttachGuestsModalOpen] = useState(false);
+
+  interface RoomGuestDraft {
+    guest1Title: string;
+    guest1FirstName: string;
+    guest1LastName: string;
+    guest1Phone: string;
+    guest1Id: string;
+    guest2Title: string;
+    guest2FirstName: string;
+    guest2LastName: string;
+    guest2Phone: string;
+    guest2Id: string;
+  }
+
+  const [guestDrafts, setGuestDrafts] = useState<Record<string, RoomGuestDraft>>({});
+
+  const handleOpenAttachGuestsModal = () => {
+    if (selectedRoomRowIds.length === 0) {
+      toast.warning('Select Room Row(s)', 'Please check at least one room row in the table to attach guests.');
+      return;
+    }
+
+    const drafts: Record<string, RoomGuestDraft> = {};
+    roomItems.forEach((r, idx) => {
+      if (!selectedRoomRowIds.includes(r.id)) return;
+
+      const rawName1 = idx === 0 ? (r.occupantName !== undefined ? r.occupantName : guestName) : (r.occupantName || '');
+      const rawPhone1 = idx === 0 ? (r.occupantPhone !== undefined ? r.occupantPhone : guestPhone) : (r.occupantPhone || '');
+      const parts1 = rawName1.trim().split(' ');
+      const first1 = parts1[0] || '';
+      const last1 = parts1.slice(1).join(' ') || '';
+
+      const rawName2 = r.occupant2Name || '';
+      const rawPhone2 = r.occupant2Phone || '';
+      const parts2 = rawName2.trim().split(' ');
+      const first2 = parts2[0] || '';
+      const last2 = parts2.slice(1).join(' ') || '';
+
+      drafts[r.id] = {
+        guest1Title: '',
+        guest1FirstName: first1,
+        guest1LastName: last1,
+        guest1Phone: rawPhone1,
+        guest1Id: idx === 0 && idNumber ? idNumber : '',
+        guest2Title: '',
+        guest2FirstName: first2,
+        guest2LastName: last2,
+        guest2Phone: rawPhone2,
+        guest2Id: '',
+      };
+    });
+    setGuestDrafts(drafts);
+    setIsAttachGuestsModalOpen(true);
+  };
+
+  const handleUpdateGuestDraft = (roomId: string, field: keyof RoomGuestDraft, value: string) => {
+    setGuestDrafts((prev) => ({
+      ...prev,
+      [roomId]: {
+        ...(prev[roomId] || {
+          guest1Title: '',
+          guest1FirstName: '',
+          guest1LastName: '',
+          guest1Phone: '',
+          guest1Id: '',
+          guest2Title: '',
+          guest2FirstName: '',
+          guest2LastName: '',
+          guest2Phone: '',
+          guest2Id: '',
+        }),
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleClearGuestDraft = (roomId: string, guestNumber: 1 | 2) => {
+    setGuestDrafts((prev) => {
+      const current = prev[roomId];
+      if (!current) return prev;
+      if (guestNumber === 1) {
+        return {
+          ...prev,
+          [roomId]: {
+            ...current,
+            guest1Title: '',
+            guest1FirstName: '',
+            guest1LastName: '',
+            guest1Phone: '',
+            guest1Id: '',
+          },
+        };
+      } else {
+        return {
+          ...prev,
+          [roomId]: {
+            ...current,
+            guest2Title: '',
+            guest2FirstName: '',
+            guest2LastName: '',
+            guest2Phone: '',
+            guest2Id: '',
+          },
+        };
+      }
+    });
+  };
+
+  const handleSaveAttachGuests = () => {
+    setRoomItems((prev) =>
+      prev.map((r, idx) => {
+        const draft = guestDrafts[r.id];
+        if (!draft) return r;
+        const full1 = `${draft.guest1FirstName.trim()} ${draft.guest1LastName.trim()}`.trim();
+        const phone1 = draft.guest1Phone.trim();
+        const id1 = draft.guest1Id.trim();
+        const full2 = `${draft.guest2FirstName.trim()} ${draft.guest2LastName.trim()}`.trim();
+        const phone2 = draft.guest2Phone.trim();
+
+        if (idx === 0) {
+          if (full1) setGuestName(full1);
+          if (phone1) setGuestPhone(phone1);
+          if (id1) setIdNumber(id1);
+        }
+
+        return {
+          ...r,
+          occupantName: full1,
+          occupantPhone: phone1,
+          occupant2Name: full2,
+          occupant2Phone: phone2,
+        };
+      })
+    );
+    toast.success('Guests Attached', 'Guest manifest has been updated.');
+    setIsAttachGuestsModalOpen(false);
+  };
 
   // Add / Remove / Update Room row actions
   const handleAddRoomRow = () => {
@@ -437,6 +755,10 @@ function CheckInDeskContent() {
         rate: availableRoom.pricePerNight,
         discount: 0,
         guestsCount: 2,
+        adultsCount: 2,
+        childrenCount: 0,
+        occupantName: '',
+        occupantPhone: '',
       },
     ]);
 
@@ -463,15 +785,37 @@ function CheckInDeskContent() {
     );
   };
 
+  const distinctRoomTypes = useMemo(
+    () => Array.from(new Set(AVAILABLE_ROOMS_CATALOG.map((r) => r.type))),
+    []
+  );
+
+  const handleSelectRoomTypeInRow = (rowId: string, newType: string) => {
+    const availableOfType = AVAILABLE_ROOMS_CATALOG.find(
+      (r) => r.type === newType && checkRoomAvailability(r, rowId).isAvailable
+    );
+    if (!availableOfType) {
+      toast.warning('No Available Rooms', `All ${newType} rooms are currently occupied or unavailable for these dates.`);
+      return;
+    }
+    handleSelectRoomInRow(rowId, availableOfType.id);
+  };
+
   const handleSelectRoomInRow = (rowId: string, newRoomId: string) => {
     const rObj = AVAILABLE_ROOMS_CATALOG.find((r) => r.id === newRoomId);
+    const roomCapacity = rObj?.capacity || 2;
     setRoomItems((prev) =>
       prev.map((item) => {
         if (item.id !== rowId) return item;
+        const currentAdults = item.adultsCount ?? item.guestsCount ?? 2;
+        const newAdults = Math.min(Math.max(1, currentAdults), roomCapacity);
+        const children = item.childrenCount ?? 0;
         return {
           ...item,
           roomId: newRoomId,
           rate: rObj ? rObj.pricePerNight : item.rate,
+          adultsCount: newAdults,
+          guestsCount: newAdults + children,
         };
       })
     );
@@ -829,10 +1173,11 @@ function CheckInDeskContent() {
         id: bId,
         bookingCode: bCode,
         status: 'CHECKED_IN',
-        checkIn: checkInDate,
+        bookingDate: linkedBooking?.bookingDate || todayStr,
+        checkIn: rowItem.rowIn,
         checkInTime: checkInTime || getCurrentTimeString(),
-        checkOut: checkOutDate,
-        nights,
+        checkOut: rowItem.rowOut,
+        nights: rowItem.rowNights,
         roomCharges: rowItem.total,
         room: {
           id: rowItem.roomObj.id,
@@ -844,11 +1189,21 @@ function CheckInDeskContent() {
           pricePerNight: Number(rowItem.rate) || rowItem.roomObj.pricePerNight,
         },
         guest: {
-          id: linkedBooking?.guest.id || `gst-${Date.now()}`,
-          firstName,
-          lastName,
-          phone: guestPhone.trim(),
-          email: guestEmail.trim() || `${guestPhone.trim()}@guest.hotel`,
+          id: isPrimary ? (linkedBooking?.guest.id || `gst-${Date.now()}`) : `gst-${Date.now()}-${idx}`,
+          firstName: isPrimary
+            ? firstName
+            : (rowItem.occupantName?.trim()
+                ? rowItem.occupantName.trim().split(' ')[0]
+                : firstName),
+          lastName: isPrimary
+            ? lastName
+            : (rowItem.occupantName?.trim()
+                ? rowItem.occupantName.trim().split(' ').slice(1).join(' ')
+                : lastName),
+          phone: isPrimary ? guestPhone.trim() : (rowItem.occupantPhone?.trim() || guestPhone.trim()),
+          email: isPrimary
+            ? (guestEmail.trim() || `${guestPhone.trim()}@guest.hotel`)
+            : `${(rowItem.occupantPhone?.trim() || guestPhone.trim())}@guest.hotel`,
           address: guestAddress,
           city: guestCity,
           country: guestCountryName || guestNationality || 'Nepal',
@@ -865,7 +1220,19 @@ function CheckInDeskContent() {
           arrivedFrom,
           proceedingTo,
           vehicleNumber,
-          accompanyingGuests: isPrimary ? accompanyingGuests : [],
+          accompanyingGuests: [
+            ...(isPrimary ? accompanyingGuests : []),
+            ...(rowItem.occupant2Name?.trim()
+              ? [
+                  {
+                    id: `acc-${Date.now()}-${idx}`,
+                    name: rowItem.occupant2Name.trim(),
+                    phone: rowItem.occupant2Phone?.trim(),
+                    relation: '2nd Guest',
+                  },
+                ]
+              : []),
+          ],
           vipTier: linkedBooking?.guest.vipTier || 'STANDARD',
         },
         cafeOrders: isPrimary ? (linkedBooking?.cafeOrders || []) : [],
@@ -1762,87 +2129,195 @@ function CheckInDeskContent() {
                 <table className="w-full text-xs text-left border-collapse">
                   <thead className="bg-[#F4F6F8] dark:bg-[#0a231c] text-xs font-semibold text-slate-700 dark:text-slate-200 border-b border-slate-300 dark:border-slate-700">
                     <tr>
-                      <th className="py-2 px-2.5 text-center w-12 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                      <th className="py-2 px-1 text-center w-8 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={roomItems.length > 0 && selectedRoomRowIds.length === roomItems.length}
+                          onChange={toggleSelectAllRoomRows}
+                          className="w-3.5 h-3.5 rounded-xs accent-[#0B3D32] cursor-pointer"
+                          title="Select All Rooms"
+                        />
+                      </th>
+                      <th className="py-2 px-1.5 text-center w-10 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
                         SL.
                       </th>
-                      <th className="py-2 px-3 min-w-[160px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                        ROOM CATEGORY
+                      <th className="py-2 px-2.5 w-40 min-w-[140px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        ROOM TYPE
                       </th>
-                      <th className="py-2 px-3 min-w-[220px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                      <th className="py-2 px-2 text-center w-24 min-w-[95px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
                         ASSIGNED ROOM
                       </th>
-                      <th className="py-2 px-2 text-center w-20 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                        GUEST
+                      <th className="py-2 px-2.5 w-44 min-w-[150px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        GUEST NAME
                       </th>
-                      <th className="py-2 px-3 text-right w-28 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                        AMOUNT (RS.)
+                      <th className="py-2 px-2.5 w-40 min-w-[140px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        PHONE
                       </th>
-                      <th className="py-2 px-2.5 text-center w-16 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                      <th className="py-2 px-2 text-center w-22 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        ADULT / CHILD
+                      </th>
+                      <th className="py-2 px-2 text-right w-20 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        AMT
+                      </th>
+                      <th className="py-2 px-2 text-center w-32 min-w-[110px] border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        Chk-in Chk-out
+                      </th>
+                      <th className="py-2 px-1 text-center w-16 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
                         NIGHT
                       </th>
-                      <th className="py-2 px-3 text-right w-28 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                        DISCOUNT (RS.)
+                      <th className="py-2 px-2 text-right w-20 border-r border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        DSC
                       </th>
-                      <th className="py-2 px-3 text-right w-32 font-semibold text-slate-700 dark:text-slate-200">
-                        T. AMOUNT (RS.)
+                      <th className="py-2 px-3 text-right w-24 font-semibold text-slate-700 dark:text-slate-200">
+                        T. AMT
                       </th>
-                      {roomItems.length > 1 && (
-                        <th className="py-2 px-2 text-center w-12 border-l border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                          ACTION
-                        </th>
-                      )}
+                      <th className="py-2 px-2 text-center w-12 border-l border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        ACTION
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-300 dark:divide-slate-700 bg-white dark:bg-[#071F1A]">
                     {roomRowsCalculated.map((row, idx) => {
-                      // Only show genuinely available & clean rooms for the selected stay dates
                       const availableRoomsForDropdown = AVAILABLE_ROOMS_CATALOG.filter((r) => {
-                        return r.id === row.roomId || checkRoomAvailability(r, row.id).isAvailable;
+                        return r.id === row.roomId || (r.type === row.roomObj.type && checkRoomAvailability(r, row.id).isAvailable);
                       });
 
                       return (
                         <tr key={row.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
-                          <td className="py-2 px-2.5 text-center text-slate-600 dark:text-muted font-medium border-r border-slate-300 dark:border-slate-700">
+                          <td className="py-2 px-1 text-center w-8 border-r border-slate-300 dark:border-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={selectedRoomRowIds.includes(row.id)}
+                              onChange={() => toggleSelectRoomRow(row.id)}
+                              className="w-3.5 h-3.5 rounded-xs accent-[#0B3D32] cursor-pointer"
+                              title={`Select Row ${idx + 1}`}
+                            />
+                          </td>
+                          <td className="py-2 px-1.5 text-center text-slate-600 dark:text-muted font-medium border-r border-slate-300 dark:border-slate-700">
                             {idx + 1}
                           </td>
-                          <td className="py-2 px-3 border-r border-slate-300 dark:border-slate-700">
-                            <div className="text-xs text-slate-800 dark:text-slate-200 font-medium">
-                              {row.roomObj.type}
-                            </div>
-                            <div className="text-[10px] text-muted dark:text-slate-500">
-                              {row.roomObj.acType} · {row.roomObj.bedType}
-                            </div>
+                          <td className="py-2 px-2 w-40 border-r border-slate-300 dark:border-slate-700">
+                            <select
+                              value={row.roomObj.type}
+                              onChange={(e) => handleSelectRoomTypeInRow(row.id, e.target.value)}
+                              className="w-full h-7 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-800 dark:text-slate-200 outline-none focus:border-slate-400 cursor-pointer font-medium"
+                              title="Select Room Type"
+                            >
+                              {distinctRoomTypes.map((rType) => (
+                                <option key={rType} value={rType}>
+                                  {rType}
+                                </option>
+                              ))}
+                            </select>
                           </td>
-                          <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-700">
+                          <td className="py-2 px-1.5 w-24 border-r border-slate-300 dark:border-slate-700">
                             <select
                               value={row.roomId}
                               onChange={(e) => handleSelectRoomInRow(row.id, e.target.value)}
-                              className="w-full h-7 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-800 dark:text-slate-200 outline-none focus:border-slate-400 cursor-pointer font-medium"
+                              className="w-full h-7 px-1 text-center font-mono text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-800 dark:text-slate-200 outline-none focus:border-slate-400 cursor-pointer font-medium"
                             >
                               {availableRoomsForDropdown.map((rm) => (
                                 <option key={rm.id} value={rm.id}>
-                                  Room {rm.number} ({rm.type}) - Rs. {rm.pricePerNight.toLocaleString()}/night
+                                  {rm.number.startsWith('F') ? rm.number : `F${rm.number}`}
                                 </option>
                               ))}
                               {availableRoomsForDropdown.length === 0 && (
                                 <option disabled value="">
-                                  No available rooms for selected dates
+                                  No rooms
                                 </option>
                               )}
                             </select>
                           </td>
-                          <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-700">
-                            <input
-                              type="number"
-                              min={1}
-                              max={6}
-                              value={row.guestsCount}
-                              onChange={(e) => {
-                                const val = Math.max(1, Math.min(10, Number(e.target.value) || 1));
-                                handleUpdateRoomRow(row.id, { guestsCount: val });
-                              }}
-                              className="w-full h-7 text-center font-mono text-xs bg-white dark:bg-[#071F1A] border border-slate-300 dark:border-slate-600 rounded-xs text-slate-900 dark:text-white outline-none focus:border-slate-400"
-                            />
+                          <td className="py-2 px-2 w-44 border-r border-slate-300 dark:border-slate-700 align-middle">
+                            <div className="space-y-1">
+                              <input
+                                type="text"
+                                placeholder={idx === 0 ? 'Primary Guest' : `Guest 1 (Room ${row.roomObj.number})`}
+                                value={idx === 0 ? (row.occupantName !== undefined ? row.occupantName : guestName) : (row.occupantName || '')}
+                                onChange={(e) => {
+                                  handleUpdateRoomRow(row.id, { occupantName: e.target.value });
+                                  if (idx === 0) setGuestName(e.target.value);
+                                }}
+                                className="w-full h-7 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-slate-400"
+                              />
+                              {Boolean(row.occupant2Name?.trim() || row.occupant2Phone?.trim()) && (
+                                <input
+                                  type="text"
+                                  placeholder="2nd Guest"
+                                  value={row.occupant2Name || ''}
+                                  onChange={(e) => handleUpdateRoomRow(row.id, { occupant2Name: e.target.value })}
+                                  className="w-full h-6 px-2 text-[11px] border border-slate-300 dark:border-slate-600 rounded-xs bg-slate-50/70 dark:bg-slate-900/50 text-slate-900 dark:text-white outline-none focus:border-slate-400"
+                                  title="Second person staying in this room"
+                                />
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 px-2 w-40 border-r border-slate-300 dark:border-slate-700 align-middle">
+                            <div className="space-y-1">
+                              <input
+                                type="tel"
+                                placeholder="Mobile 1"
+                                value={idx === 0 ? (row.occupantPhone !== undefined ? row.occupantPhone : guestPhone) : (row.occupantPhone || '')}
+                                onChange={(e) => {
+                                  handleUpdateRoomRow(row.id, { occupantPhone: e.target.value });
+                                  if (idx === 0) setGuestPhone(e.target.value);
+                                }}
+                                className="w-full h-7 px-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-slate-400"
+                              />
+                              {Boolean(row.occupant2Name?.trim() || row.occupant2Phone?.trim()) && (
+                                <input
+                                  type="tel"
+                                  placeholder="Mobile 2"
+                                  value={row.occupant2Phone || ''}
+                                  onChange={(e) => handleUpdateRoomRow(row.id, { occupant2Phone: e.target.value })}
+                                  className="w-full h-6 px-2 text-[11px] font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-slate-50/70 dark:bg-slate-900/50 text-slate-900 dark:text-white outline-none focus:border-slate-400"
+                                  title="Second person mobile number"
+                                />
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 px-1.5 w-24 border-r border-slate-300 dark:border-slate-700">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <select
+                                value={row.adultsCount ?? row.guestsCount ?? 2}
+                                onChange={(e) => {
+                                  const adults = Math.max(1, Number(e.target.value) || 1);
+                                  const children = row.childrenCount ?? 0;
+                                  handleUpdateRoomRow(row.id, {
+                                    adultsCount: adults,
+                                    guestsCount: adults + children,
+                                  });
+                                }}
+                                title="Adults"
+                                className="w-9 h-7 px-1 text-center font-mono text-xs bg-white dark:bg-[#071F1A] border border-slate-300 dark:border-slate-600 rounded-xs text-slate-900 dark:text-white outline-none focus:border-slate-400 cursor-pointer"
+                              >
+                                {Array.from({ length: Math.max(2, row.roomObj.capacity || 2) }, (_, i) => i + 1).map((num) => (
+                                  <option key={num} value={num}>
+                                    {num}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="text-slate-400 dark:text-slate-500 text-xs font-semibold">/</span>
+                              <select
+                                value={row.childrenCount ?? 0}
+                                onChange={(e) => {
+                                  const children = Math.max(0, Number(e.target.value) || 0);
+                                  const adults = row.adultsCount ?? row.guestsCount ?? 2;
+                                  handleUpdateRoomRow(row.id, {
+                                    childrenCount: children,
+                                    guestsCount: adults + children,
+                                  });
+                                }}
+                                title="Children"
+                                className="w-9 h-7 px-1 text-center font-mono text-xs bg-white dark:bg-[#071F1A] border border-slate-300 dark:border-slate-600 rounded-xs text-slate-900 dark:text-white outline-none focus:border-slate-400 cursor-pointer"
+                              >
+                                {[0, 1, 2, 3, 4].map((num) => (
+                                  <option key={num} value={num}>
+                                    {num}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           </td>
                           <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-700">
                             <input
@@ -1856,8 +2331,93 @@ function CheckInDeskContent() {
                               className="w-full h-7 px-2 text-right font-mono text-xs bg-[#eaedf1] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xs outline-none focus:bg-white dark:focus:bg-[#071F1A] focus:border-slate-400"
                             />
                           </td>
-                          <td className="py-2 px-2.5 text-center text-xs text-slate-800 dark:text-slate-200 font-mono border-r border-slate-300 dark:border-slate-700">
-                            {nights}
+                          <td className="py-2 px-2 text-center text-xs border-r border-slate-300 dark:border-slate-700 relative select-none">
+                            <button
+                              type="button"
+                              onClick={() => setEditingStayDatesRowId(editingStayDatesRowId === row.id ? null : row.id)}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xs bg-blue-50/80 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-xs text-[#1E40AF] dark:text-blue-300 font-medium whitespace-nowrap cursor-pointer transition-all border border-blue-200 dark:border-blue-800 shadow-2xs group"
+                              title="Click to edit check-in and check-out dates"
+                            >
+                              <span>{formatStayDates(row.rowIn, row.rowOut)}</span>
+                              <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform" />
+                            </button>
+
+                            {editingStayDatesRowId === row.id && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-30"
+                                  onClick={() => setEditingStayDatesRowId(null)}
+                                />
+                                <div
+                                  className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-40 w-64 p-3 rounded-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-xl text-left space-y-2.5 animate-in fade-in zoom-in-95 duration-100"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                                      Edit Stay Dates
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingStayDatesRowId(null)}
+                                      className="text-muted hover:text-slate-700 p-0.5 cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-muted uppercase mb-1">
+                                        Check-In Date
+                                      </label>
+                                      <input
+                                        type="date"
+                                        value={row.rowIn}
+                                        onChange={(e) => {
+                                          const newIn = e.target.value;
+                                          if (!newIn) return;
+                                          const newOut = newIn >= row.rowOut ? addDaysToDate(newIn, 1) : row.rowOut;
+                                          handleUpdateRoomRow(row.id, { checkInDate: newIn, checkOutDate: newOut });
+                                        }}
+                                        className="w-full h-7 px-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-muted uppercase mb-1">
+                                        Check-Out Date
+                                      </label>
+                                      <input
+                                        type="date"
+                                        value={row.rowOut}
+                                        min={addDaysToDate(row.rowIn, 1)}
+                                        onChange={(e) => {
+                                          const newOut = e.target.value;
+                                          if (!newOut) return;
+                                          if (newOut <= row.rowIn) {
+                                            toast.warning('Invalid Dates', 'Check-out date must be after check-in date.');
+                                            return;
+                                          }
+                                          handleUpdateRoomRow(row.id, { checkOutDate: newOut });
+                                        }}
+                                        className="w-full h-7 px-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                                    <span className="text-muted">Duration: <strong className="text-slate-900 dark:text-white">{row.rowNights} night{row.rowNights > 1 ? 's' : ''}</strong></span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingStayDatesRowId(null)}
+                                      className="px-2.5 py-1 bg-[#0B3D32] text-white rounded-xs text-[11px] font-semibold cursor-pointer hover:bg-[#093027]"
+                                    >
+                                      Done
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                          </td>
+                          <td className="py-2 px-1 text-center text-xs text-slate-800 dark:text-slate-200 font-mono border-r border-slate-300 dark:border-slate-700">
+                            {row.rowNights}
                           </td>
                           <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-700">
                             <input
@@ -1877,61 +2437,72 @@ function CheckInDeskContent() {
                               {row.total.toLocaleString()}
                             </div>
                           </td>
-                          {roomItems.length > 1 && (
-                            <td className="py-2 px-2 text-center border-l border-slate-300 dark:border-slate-700">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRoomRow(row.id)}
-                                title="Remove this room"
-                                className="p-1 rounded text-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          )}
+                          <td className="py-2 px-2 text-center border-l border-slate-300 dark:border-slate-700">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRoomRow(row.id)}
+                              disabled={roomItems.length <= 1}
+                              title={roomItems.length <= 1 ? 'At least one room is required' : 'Remove this room'}
+                              className={cn(
+                                'p-1 rounded transition-colors',
+                                roomItems.length <= 1
+                                  ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-40'
+                                  : 'text-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer'
+                              )}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
 
-                  {roomItems.length > 1 && (
-                    <tfoot className="bg-[#FAFBF9] dark:bg-[#061B16] font-semibold text-xs border-t-2 border-slate-300 dark:border-slate-600">
-                      <tr>
-                        <td
-                          colSpan={3}
-                          className="py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 border-r border-slate-300 dark:border-slate-700"
-                        >
-                          Total
-                        </td>
-                        <td className="py-2.5 px-2 text-center text-xs font-semibold text-slate-800 dark:text-slate-200 border-r border-slate-300 dark:border-slate-700 font-mono">
-                          {totalGuests}
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-slate-300 dark:border-slate-700"></td>
-                        <td className="py-2.5 px-2 text-center text-xs font-semibold text-slate-800 dark:text-slate-200 border-r border-slate-300 dark:border-slate-700 font-mono">
-                          {nights}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 border-r border-slate-300 dark:border-slate-700">
-                          {totalDiscount > 0 ? `Rs. ${totalDiscount.toLocaleString()}` : '0'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-xs font-bold text-[#0B3D32] dark:text-blue-400 tabular-nums">
-                          Rs. {totalPayable.toLocaleString()}
-                        </td>
-                        <td className="border-l border-slate-300 dark:border-slate-700"></td>
-                      </tr>
-                    </tfoot>
-                  )}
+                  <tfoot className="bg-[#FAFBF9] dark:bg-[#061B16] font-semibold text-xs border-t-2 border-slate-300 dark:border-slate-600">
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 border-r border-slate-300 dark:border-slate-700"
+                      >
+                        Total
+                      </td>
+                      <td className="py-2.5 px-2 text-center text-xs font-semibold text-slate-800 dark:text-slate-200 border-r border-slate-300 dark:border-slate-700 font-mono">
+                        {totalAdults} / {totalChildren}
+                      </td>
+                      <td className="py-2.5 px-2 border-r border-slate-300 dark:border-slate-700"></td>
+                      <td className="py-2.5 px-2 border-r border-slate-300 dark:border-slate-700"></td>
+                      <td className="py-2.5 px-1 border-r border-slate-300 dark:border-slate-700"></td>
+                      <td className="py-2.5 px-2 text-right font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 border-r border-slate-300 dark:border-slate-700">
+                        {totalDiscount > 0 ? `Rs. ${totalDiscount.toLocaleString()}` : '0'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-xs font-bold text-[#0B3D32] dark:text-blue-400 tabular-nums">
+                        Rs. {totalPayable.toLocaleString()}
+                      </td>
+                      <td className="border-l border-slate-300 dark:border-slate-700"></td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 
-              {/* Controls Below Table: Add Room Button */}
-              <div className="pt-2">
+              {/* Controls Below Table: Add Room & Add Guest Buttons */}
+              <div className="pt-2 flex items-center gap-2.5 flex-wrap">
                 <button
                   type="button"
-                  onClick={handleAddRoomRow}
+                  onClick={handleOpenAddRoomModal}
                   className="inline-flex items-center gap-1.5 h-7 px-3 rounded-xs border border-[#0B3D32] text-[#0B3D32] dark:text-blue-400 dark:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold cursor-pointer transition-colors bg-white dark:bg-[#0F172A] shadow-2xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Room</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenAttachGuestsModal}
+                  className="inline-flex items-center gap-1.5 h-7 px-3 rounded-xs border border-[#0B3D32] text-[#0B3D32] dark:text-blue-400 dark:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold cursor-pointer transition-colors bg-white dark:bg-[#0F172A] shadow-2xs"
+                  title="Add and attach guests to rooms"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Add Guest</span>
                 </button>
               </div>
             </div>
@@ -2396,6 +2967,395 @@ function CheckInDeskContent() {
           </div>
         );
       })()}
+
+      {/* ADD NEW ROOM MODAL */}
+      {isAddRoomModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-2xs animate-in fade-in duration-150"
+          onClick={() => setIsAddRoomModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl rounded-xs overflow-hidden bg-white dark:bg-[#071F1A] shadow-2xl border border-slate-300 dark:border-slate-700 flex flex-col animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-300 dark:border-slate-700 bg-[#F4F6F8] dark:bg-[#0a231c]">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Add New Room
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddRoomModalOpen(false)}
+                className="p-1 rounded-xs text-muted hover:text-slate-900 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 bg-white dark:bg-[#071F1A] space-y-4 text-xs">
+              <div className="border border-slate-300 dark:border-slate-700 rounded-xs overflow-hidden">
+                <div className="grid grid-cols-12 gap-2 bg-[#F4F6F8] dark:bg-[#0a231c] text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 border-b border-slate-300 dark:border-slate-700 py-2 px-3">
+                  <div className="col-span-2">Check-In</div>
+                  <div className="col-span-2">Check-Out</div>
+                  <div className="col-span-1 text-center">Nights</div>
+                  <div className="col-span-4">Room Type</div>
+                  <div className="col-span-1 text-center">Adult</div>
+                  <div className="col-span-1 text-center">Child</div>
+                  <div className="col-span-1 text-center">Rooms</div>
+                </div>
+
+                <div className="grid grid-cols-12 gap-2 p-3 bg-white dark:bg-[#071F1A] items-center">
+                  <div className="col-span-2">
+                    <input
+                      type="date"
+                      value={modalCheckIn}
+                      onChange={(e) => {
+                        const newIn = e.target.value;
+                        if (!newIn) return;
+                        setModalCheckIn(newIn);
+                        if (newIn >= modalCheckOut) {
+                          const nextOut = addDaysToDate(newIn, Math.max(1, modalNights));
+                          setModalCheckOut(nextOut);
+                          setModalNights(calculateStayNights(newIn, nextOut));
+                        } else {
+                          setModalNights(calculateStayNights(newIn, modalCheckOut));
+                        }
+                      }}
+                      className="w-full h-8 px-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white font-mono outline-none focus:border-[#0B3D32] cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="col-span-2">
+                    <input
+                      type="date"
+                      value={modalCheckOut}
+                      min={addDaysToDate(modalCheckIn, 1)}
+                      onChange={(e) => {
+                        const newOut = e.target.value;
+                        if (!newOut) return;
+                        if (newOut <= modalCheckIn) {
+                          toast.warning('Invalid Dates', 'Check-out date must be after check-in date.');
+                          return;
+                        }
+                        setModalCheckOut(newOut);
+                        setModalNights(calculateStayNights(modalCheckIn, newOut));
+                      }}
+                      className="w-full h-8 px-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white font-mono outline-none focus:border-[#0B3D32] cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="col-span-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={modalNights}
+                      onChange={(e) => {
+                        const n = Math.max(1, Number(e.target.value) || 1);
+                        setModalNights(n);
+                        setModalCheckOut(addDaysToDate(modalCheckIn, n));
+                      }}
+                      className="w-full h-8 px-1 text-center font-mono text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                    />
+                  </div>
+
+                  <div className="col-span-4">
+                    <select
+                      value={modalRoomType}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setModalRoomType(val);
+                        const match = AVAILABLE_ROOMS_CATALOG.find((r) => r.type === val);
+                        if (match && match.capacity) {
+                          setModalAdults(match.maxAdults || match.capacity || 2);
+                        }
+                      }}
+                      className="w-full h-8 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer truncate"
+                    >
+                      <option value="">Select Room Type</option>
+                      {modalAvailableRoomTypes.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-1">
+                    <select
+                      value={modalAdults}
+                      onChange={(e) => setModalAdults(Number(e.target.value))}
+                      className="w-full h-8 px-1 text-xs text-center font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer"
+                    >
+                      {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-1">
+                    <select
+                      value={modalChildren}
+                      onChange={(e) => setModalChildren(Number(e.target.value))}
+                      className="w-full h-8 px-1 text-xs text-center font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer"
+                    >
+                      {[0, 1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-1">
+                    <select
+                      value={modalRoomCount}
+                      onChange={(e) => setModalRoomCount(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full h-8 px-1 text-xs text-center font-mono border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer font-medium"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map((num) => (
+                        <option key={num} value={num}>
+                          {num}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-300 dark:border-slate-700 bg-[#F4F6F8] dark:bg-[#0a231c]">
+              <button
+                type="button"
+                onClick={() => setIsAddRoomModalOpen(false)}
+                className="h-7 px-4 rounded-xs border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#071F1A] text-slate-800 dark:text-slate-200 hover:bg-slate-50 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAddRoomFromModal}
+                className="h-7 px-4 rounded-xs border border-[#0B3D32] bg-[#0B3D32] text-white hover:bg-[#093027] text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Room</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ATTACH GUESTS MODAL */}
+      {isAttachGuestsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-2xs animate-in fade-in duration-150"
+          onClick={() => setIsAttachGuestsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[85vh] rounded-xs overflow-hidden bg-white dark:bg-[#071F1A] shadow-2xl border border-slate-300 dark:border-slate-700 flex flex-col animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-300 dark:border-slate-700 bg-[#F4F6F8] dark:bg-[#0a231c]">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Attach Guests
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAttachGuestsModalOpen(false)}
+                className="p-1 rounded-xs text-muted hover:text-slate-900 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto text-xs max-h-[calc(85vh-105px)] custom-scrollbar">
+              <div className="border border-slate-300 dark:border-slate-700 rounded-xs overflow-x-auto bg-white dark:bg-[#071F1A]">
+                <table className="w-full min-w-[880px] text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F4F6F8] dark:bg-[#0a231c] border-b border-slate-300 dark:border-slate-700 text-[11px] font-semibold uppercase tracking-wider text-muted dark:text-slate-300">
+                      <th className="py-2 px-3 text-center w-10 border-r border-slate-300 dark:border-slate-700">#</th>
+                      <th className="py-2 px-2.5 text-left min-w-[280px] border-r border-slate-300 dark:border-slate-700">
+                        Guest Name <span className="text-rose-500">*</span>
+                      </th>
+                      <th className="py-2 px-2.5 text-left w-44 min-w-[165px] border-r border-slate-300 dark:border-slate-700">
+                        Phone <span className="text-rose-500">*</span>
+                      </th>
+                      <th className="py-2 px-2 text-center w-16 whitespace-nowrap border-r border-slate-300 dark:border-slate-700">Stay</th>
+                      <th className="py-2 px-2 text-center w-28 whitespace-nowrap border-r border-slate-300 dark:border-slate-700">Guest Id</th>
+                      <th className="py-2 px-2 text-center w-16 border-r border-slate-300 dark:border-slate-700">Type</th>
+                      <th className="py-2 px-2 text-center w-12"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {roomItems
+                      .filter((r) => selectedRoomRowIds.includes(r.id))
+                      .map((r) => {
+                        const roomObj = AVAILABLE_ROOMS_CATALOG.find((x) => x.id === r.roomId) || AVAILABLE_ROOMS_CATALOG[0];
+                        const rIn = r.checkInDate || checkInDate;
+                        const rOut = r.checkOutDate || checkOutDate;
+                        const stayParts = formatStayDates(rIn, rOut).split(' - ');
+                        const draft = guestDrafts[r.id] || {
+                          guest1Title: '',
+                          guest1FirstName: '',
+                          guest1LastName: '',
+                          guest1Phone: '',
+                          guest1Id: '',
+                          guest2Title: '',
+                          guest2FirstName: '',
+                          guest2LastName: '',
+                          guest2Phone: '',
+                          guest2Id: '',
+                        };
+                        const hasSecondGuest = (roomObj.capacity || 2) >= 2;
+
+                        const guestRows = [
+                          {
+                            num: 1,
+                            title: draft.guest1Title,
+                            firstName: draft.guest1FirstName,
+                            lastName: draft.guest1LastName,
+                            phone: draft.guest1Phone,
+                            guestId: draft.guest1Id || '',
+                            titleKey: 'guest1Title' as const,
+                            firstKey: 'guest1FirstName' as const,
+                            lastKey: 'guest1LastName' as const,
+                            phoneKey: 'guest1Phone' as const,
+                            idKey: 'guest1Id' as const,
+                          },
+                          ...(hasSecondGuest
+                            ? [
+                                {
+                                  num: 2,
+                                  title: draft.guest2Title,
+                                  firstName: draft.guest2FirstName,
+                                  lastName: draft.guest2LastName,
+                                  phone: draft.guest2Phone,
+                                  guestId: draft.guest2Id || '',
+                                  titleKey: 'guest2Title' as const,
+                                  firstKey: 'guest2FirstName' as const,
+                                  lastKey: 'guest2LastName' as const,
+                                  phoneKey: 'guest2Phone' as const,
+                                  idKey: 'guest2Id' as const,
+                                },
+                              ]
+                            : []),
+                        ];
+
+                        return (
+                          <React.Fragment key={r.id}>
+                            <tr className="bg-[#F2F6F4] dark:bg-[#0d2a22] border-y border-slate-300 dark:border-slate-700">
+                              <td colSpan={7} className="py-1.5 px-3 text-xs text-[#0B3D32] dark:text-emerald-300">
+                                <span className="font-semibold">
+                                  Room {roomObj.number} — {roomObj.type}
+                                </span>
+                              </td>
+                            </tr>
+
+                            {guestRows.map((g) => (
+                              <tr
+                                key={`${r.id}-${g.num}`}
+                                className="border-b border-slate-300 dark:border-slate-800 bg-white dark:bg-[#071F1A] hover:bg-slate-50/60 dark:hover:bg-slate-800/20"
+                              >
+                                <td className="py-2 px-3 text-center font-mono text-muted border-r border-slate-300 dark:border-slate-800">
+                                  {g.num}
+                                </td>
+                                <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-800">
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      value={g.title}
+                                      onChange={(e) => handleUpdateGuestDraft(r.id, g.titleKey, e.target.value)}
+                                      className="w-16 h-7 px-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32] cursor-pointer shrink-0"
+                                    >
+                                      <option value="">Title</option>
+                                      <option value="Mr.">Mr.</option>
+                                      <option value="Ms.">Ms.</option>
+                                      <option value="Mrs.">Mrs.</option>
+                                      <option value="Dr.">Dr.</option>
+                                    </select>
+                                    <input
+                                      type="text"
+                                      placeholder="First Name"
+                                      value={g.firstName}
+                                      onChange={(e) => handleUpdateGuestDraft(r.id, g.firstKey, e.target.value)}
+                                      className="flex-1 min-w-0 h-7 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="Last Name"
+                                      value={g.lastName}
+                                      onChange={(e) => handleUpdateGuestDraft(r.id, g.lastKey, e.target.value)}
+                                      className="flex-1 min-w-0 h-7 px-2 text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                    />
+                                  </div>
+                                </td>
+                                <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-800">
+                                  <input
+                                    type="tel"
+                                    placeholder="Phone"
+                                    value={g.phone}
+                                    onChange={(e) => handleUpdateGuestDraft(r.id, g.phoneKey, e.target.value)}
+                                    className="w-full h-7 px-2 font-mono text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 text-left text-[11px] leading-tight font-mono text-blue-700 dark:text-blue-400 border-r border-slate-300 dark:border-slate-800 whitespace-nowrap">
+                                  <div>{stayParts[0]}-</div>
+                                  <div>{stayParts[1] || stayParts[0]}</div>
+                                </td>
+                                <td className="py-2 px-2 border-r border-slate-300 dark:border-slate-800 whitespace-nowrap">
+                                  <input
+                                    type="text"
+                                    placeholder="Guest ID"
+                                    value={g.guestId}
+                                    onChange={(e) => handleUpdateGuestDraft(r.id, g.idKey, e.target.value)}
+                                    className="w-full h-7 px-2 font-mono text-xs border border-slate-300 dark:border-slate-600 rounded-xs bg-white dark:bg-[#071F1A] text-slate-900 dark:text-white outline-none focus:border-[#0B3D32]"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 text-center text-xs text-muted border-r border-slate-300 dark:border-slate-800 whitespace-nowrap">
+                                  Adult
+                                </td>
+                                <td className="py-2 px-2 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearGuestDraft(r.id, g.num as 1 | 2)}
+                                    className="p-1.5 rounded-xs border border-slate-300 dark:border-slate-600 text-muted dark:text-slate-300 bg-white dark:bg-[#071F1A] hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer shadow-2xs inline-flex items-center justify-center"
+                                    title="Reset row"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </React.Fragment>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-slate-300 dark:border-slate-700 bg-[#F4F6F8] dark:bg-[#0a231c]">
+              <button
+                type="button"
+                onClick={() => setIsAttachGuestsModalOpen(false)}
+                className="h-7 px-4 rounded-xs border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#071F1A] text-slate-800 dark:text-slate-200 hover:bg-slate-50 text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAttachGuests}
+                className="h-7 px-4 rounded-xs border border-[#0B3D32] bg-[#0B3D32] text-white hover:bg-[#093027] text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Save</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Lightbox Photo Preview Modal */}
       {previewPhoto && (
