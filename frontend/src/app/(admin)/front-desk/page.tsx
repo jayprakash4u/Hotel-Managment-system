@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   LogIn,
   LogOut,
+  User,
   Users,
   Search,
   CheckCircle2,
@@ -779,23 +780,22 @@ function FrontDeskContent() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Clean Front Desk / Room Board Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+    <div className="space-y-3">
+      {/* Clean, Compact Room Board Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
         <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold text-body dark:text-white font-heading tracking-tight">
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white font-heading tracking-tight">
             Room Board
           </h1>
-          {/* View Mode Toggle: Room Boxes vs Timeline Matrix */}
-          <div className="flex items-center bg-surface-card border border-border-default dark:bg-surface-card dark:border-border-default p-0.5">
+          <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/70 p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('boxes')}
               className={cn(
-                'px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer',
+                'h-7 px-2.5 text-xs font-medium rounded transition-all inline-flex items-center gap-1.5 cursor-pointer',
                 viewMode === 'boxes'
-                  ? 'bg-surface-card text-body shadow-2xs dark:bg-surface-card dark:text-white font-bold'
-                  : 'text-muted hover:text-body dark:text-muted dark:hover:text-white'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               )}
             >
               <LayoutGrid className="w-3.5 h-3.5 text-[#0B3D32] dark:text-emerald-400" />
@@ -805,125 +805,52 @@ function FrontDeskContent() {
               type="button"
               onClick={() => setViewMode('chart')}
               className={cn(
-                'px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer',
+                'h-7 px-2.5 text-xs font-medium rounded transition-all inline-flex items-center gap-1.5 cursor-pointer',
                 viewMode === 'chart'
-                  ? 'bg-surface-card text-body shadow-2xs dark:bg-surface-card dark:text-white font-bold'
-                  : 'text-muted hover:text-body dark:text-muted dark:hover:text-white'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               )}
             >
-              <Layers className="w-3.5 h-3.5 text-muted dark:text-slate-300" />
-              <span>Timeline Matrix</span>
+              <Layers className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
+              <span>Timeline</span>
             </button>
             <button
               type="button"
               onClick={() => fetchRoomsFromDb()}
               disabled={isLoadingRooms}
-              className="px-2 py-1.5 text-xs text-muted hover:text-body dark:text-muted dark:hover:text-white transition-all flex items-center gap-1 cursor-pointer border-l border-border-default/60"
-              title="Refresh rooms from database"
+              className="h-7 px-2 text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors inline-flex items-center cursor-pointer border-l border-slate-200/80 dark:border-slate-700 ml-0.5"
+              title="Refresh rooms"
             >
               <RefreshCw className={cn('w-3.5 h-3.5', isLoadingRooms && 'animate-spin text-[#0B3D32] dark:text-emerald-400')} />
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              router.push('/check-in?mode=walk-in');
-            }}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="text-xs font-semibold bg-brand hover:bg-brand-hover text-white cursor-pointer"
-          >
-            + Walk-in Check-in
-          </Button>
-        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => router.push('/check-in?mode=walk-in')}
+          leftIcon={<Plus className="w-3.5 h-3.5" />}
+          className="h-8 px-3 text-xs font-semibold bg-[#0B3D32] hover:bg-[#093027] text-white cursor-pointer"
+        >
+          Walk-in Check-In
+        </Button>
       </div>
 
-      {/* Conditionally render: Room Boxes (Default) OR Timeline Matrix OR Guest Lists */}
+      {/* Room Boxes vs Timeline Matrix */}
       {viewMode === 'boxes' ? (
-        <div className="space-y-3.5">
-          {/* -----------------------------------------------------------------
-              PROMINENT DATE SELECTOR BAR ("date should show above all date")
-              ----------------------------------------------------------------- */}
-          <div className="bg-surface-card dark:bg-surface-card p-3 rounded-[3px] border border-border-default dark:border-border-default shadow-2xs space-y-3">
-            {/* Row 1: Quick Jump, Date Navigation & Status Chips */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              {/* Date Controls */}
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* View Days Range Dropdown (1 day, 2 days, 7 days, 10 days, 14 days, 1 month) */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-border-default dark:border-border-default bg-surface-muted dark:bg-surface-card">
-                  <span className="text-[11px] font-semibold text-muted dark:text-muted">View:</span>
-                  <select
-                    value={dateWindowDays}
-                    onChange={(e) => setDateWindowDays(Number(e.target.value))}
-                    className="text-xs font-semibold text-[#24352F] dark:text-white bg-transparent outline-none cursor-pointer"
-                    title="Select number of days to display in the date strip"
-                  >
-                    <option value={1}>1 Day</option>
-                    <option value={2}>2 Days</option>
-                    <option value={7}>7 Days</option>
-                    <option value={10}>10 Days</option>
-                    <option value={14}>14 Days</option>
-                    <option value={30}>1 Month</option>
-                  </select>
-                </div>
-
-                {/* Unified Date Stepper: < Today > (Matching User Screenshot) */}
-                <div className="flex items-center rounded-md border border-border-default dark:border-border-default bg-surface-muted dark:bg-surface-card p-0.5 shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => handleShiftDate(-1)}
-                    className="p-1.5 rounded hover:bg-white dark:hover:bg-surface-hover text-muted dark:text-slate-300 transition-colors cursor-pointer"
-                    title="Previous Day"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(todayDateStr)}
-                    className={cn(
-                      'px-3.5 py-1 text-xs font-bold rounded transition-all cursor-pointer',
-                      selectedDate === todayDateStr
-                        ? 'bg-white text-brand shadow-2xs font-extrabold dark:bg-surface-hover dark:text-success'
-                        : 'text-muted hover:text-body dark:text-slate-300 hover:bg-white/60'
-                    )}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleShiftDate(1)}
-                    className="p-1.5 rounded hover:bg-white dark:hover:bg-surface-hover text-muted dark:text-slate-300 transition-colors cursor-pointer"
-                    title="Next Day"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Direct Date Picker */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-border-default dark:border-border-default bg-surface-muted dark:bg-surface-card">
-                  <span className="text-[11px] font-semibold text-muted dark:text-muted">Date:</span>
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedDate(e.target.value);
-                    }}
-                    className="text-xs font-mono font-bold text-[#24352F] dark:text-white bg-transparent outline-none cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Status Summary Chips (Quick Filters - 100% Unscrollable, Always Showing All) */}
-              <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="space-y-3">
+          {/* Compact 2-Row Filter & Date Bar */}
+          <div className="bg-white dark:bg-slate-900/60 px-3 py-2.5 rounded-md border border-slate-200/90 dark:border-slate-800 space-y-2">
+            {/* Row 1: Status Pills + Compact Date Stepper */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 flex-wrap">
                 {[
-                  { id: 'ALL', label: 'All', count: countsOnDate.all, dot: null, activeBg: 'bg-brand' },
-                  { id: 'AVAILABLE', label: 'Available', count: countsOnDate.available, dot: 'bg-emerald-600', activeBg: 'bg-brand' },
-                  { id: 'OCCUPIED', label: 'Occupied', count: countsOnDate.occupied, dot: 'bg-brand', activeBg: 'bg-brand' },
-                  { id: 'ARRIVING', label: 'Booked', count: countsOnDate.arriving, dot: 'bg-amber-500', activeBg: 'bg-warning-subtle' },
-                  { id: 'MAINTENANCE', label: 'Maintenance', count: countsOnDate.maintenance, dot: 'bg-slate-500', activeBg: 'bg-surface-muted' },
+                  { id: 'ALL', label: 'All', count: countsOnDate.all, dot: null },
+                  { id: 'AVAILABLE', label: 'Available', count: countsOnDate.available, dot: 'bg-emerald-500' },
+                  { id: 'OCCUPIED', label: 'Occupied', count: countsOnDate.occupied, dot: 'bg-[#0B3D32]' },
+                  { id: 'ARRIVING', label: 'Reserved', count: countsOnDate.arriving, dot: 'bg-sky-500' },
+                  { id: 'MAINTENANCE', label: 'Maintenance', count: countsOnDate.maintenance, dot: 'bg-slate-400' },
                 ].map((pill) => {
                   const isSelected = boxStatusFilter === pill.id;
                   return (
@@ -932,20 +859,20 @@ function FrontDeskContent() {
                       type="button"
                       onClick={() => setBoxStatusFilter(pill.id as any)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-2.5 py-1 text-xs font-bold transition-all cursor-pointer',
+                        'h-7 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer',
                         isSelected
-                          ? `${pill.activeBg} text-white shadow-2xs`
-                          : 'bg-surface-muted dark:bg-surface-card text-[#4A6B5D] hover:bg-surface-hover dark:bg-surface-card dark:border-border-default dark:text-[#A4B8AE]'
+                          ? 'bg-[#0B3D32] text-white dark:bg-emerald-600'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300'
                       )}
                     >
-                      {pill.dot && <span className={cn('w-1.5 h-1.5 rounded-full', isSelected ? 'bg-white' : pill.dot)} />}
+                      {pill.dot && (
+                        <span className={cn('w-1.5 h-1.5 rounded-full', isSelected ? 'bg-white' : pill.dot)} />
+                      )}
                       <span>{pill.label}</span>
                       <span
                         className={cn(
-                          'rounded-[2px] px-1 py-0.2 text-[10px] font-mono',
-                          isSelected
-                            ? 'bg-white/20 text-white'
-                            : 'bg-surface-muted dark:bg-surface-card text-[#4A6B5D] dark:text-[#A4B8AE]'
+                          'rounded px-1 text-[10px] font-mono',
+                          isSelected ? 'bg-white/20 text-white' : 'bg-white/80 dark:bg-slate-700 text-slate-600 dark:text-slate-200'
                         )}
                       >
                         {pill.count}
@@ -954,82 +881,81 @@ function FrontDeskContent() {
                   );
                 })}
               </div>
-            </div>
 
-            {/* Row 2: Horizontal Date Strip (Carousel of Dates) */}
-            <div className="pt-2 border-t border-border-default dark:border-border-default overflow-x-auto custom-scrollbar">
-              <div className="flex items-center gap-1.5 min-w-max pb-1">
-                {dateTiles.map((tile) => {
-                  const isSelected = tile.dateStr === selectedDate;
-                  return (
-                    <button
-                      key={tile.dateStr}
-                      type="button"
-                      onClick={() => setSelectedDate(tile.dateStr)}
-                      className={cn(
-                        'flex flex-col items-center justify-center py-1.5 px-3 rounded-[3px] min-w-[70px] border transition-all cursor-pointer',
-                        isSelected
-                          ? 'bg-brand text-white border-brand shadow-2xs dark:bg-brand dark:border-brand'
-                          : 'bg-surface-card dark:bg-surface-card border-border-default dark:border-border-default text-muted dark:text-slate-300 hover:bg-[#F2F6F4] dark:hover:bg-[#093027]'
-                      )}
-                    >
-                      <span className={cn(
-                        'text-[10px] uppercase font-bold tracking-wider',
-                        isSelected ? 'text-success dark:text-success' : 'text-muted'
-                      )}>
-                        {tile.isToday ? 'TODAY' : tile.dayName}
-                      </span>
-                      <span className="font-mono text-base font-extrabold leading-tight">
-                        {tile.dayNum}
-                      </span>
-                      <span className={cn(
-                        'text-[9px] uppercase font-semibold',
-                        isSelected ? 'text-success dark:text-success' : 'text-muted'
-                      )}>
-                        {tile.monthName}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleShiftDate(-1)}
+                    className="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-white dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 cursor-pointer"
+                    title="Previous Day"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(todayDateStr)}
+                    className={cn(
+                      'h-6 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer',
+                      selectedDate === todayDateStr
+                        ? 'bg-white text-[#0B3D32] shadow-2xs dark:bg-slate-900 dark:text-emerald-400'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    )}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShiftDate(1)}
+                    className="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-white dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 cursor-pointer"
+                    title="Next Day"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => {
+                    if (e.target.value) setSelectedDate(e.target.value);
+                  }}
+                  aria-label="Board date"
+                  className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-xs font-mono text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 cursor-pointer"
+                />
               </div>
             </div>
 
-            {/* Row 3: Secondary Filters: Floor, Room Type & Search */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-default dark:border-border-default text-xs">
+            {/* Row 2: Floor, Type & Search */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
               <div className="flex items-center gap-2 flex-wrap">
-                {/* Floor Filter */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] font-semibold text-muted dark:text-muted">Floor:</span>
-                  <select
-                    value={boxFloorFilter}
-                    onChange={(e) => setBoxFloorFilter(e.target.value)}
-                    className="rounded-[3px] border border-border-default bg-surface-muted dark:bg-surface-card dark:border-border-default px-2 py-1 text-xs font-semibold text-[#24352F] dark:text-white"
-                  >
-                    <option value="ALL">All Floors</option>
-                    {distinctFloors.map((f) => (
-                      <option key={f} value={f.toString()}>
-                        Floor {f}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={boxFloorFilter}
+                  onChange={(e) => setBoxFloorFilter(e.target.value)}
+                  aria-label="Filter by floor"
+                  className="h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 px-2 text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 cursor-pointer"
+                >
+                  <option value="ALL">All Floors</option>
+                  {distinctFloors.map((f) => (
+                    <option key={f} value={f.toString()}>
+                      Floor {f}
+                    </option>
+                  ))}
+                </select>
 
-                {/* Room Type Filter */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] font-semibold text-muted dark:text-muted">Type:</span>
-                  <select
-                    value={boxTypeFilter}
-                    onChange={(e) => setBoxTypeFilter(e.target.value)}
-                    className="rounded-[3px] border border-border-default bg-surface-muted dark:bg-surface-card dark:border-border-default px-2 py-1 text-xs font-semibold text-[#24352F] dark:text-white max-w-[150px] truncate"
-                  >
-                    <option value="ALL">All Types</option>
-                    {distinctTypes.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={boxTypeFilter}
+                  onChange={(e) => setBoxTypeFilter(e.target.value)}
+                  aria-label="Filter by room type"
+                  className="h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 px-2 text-xs text-slate-700 dark:text-slate-200 max-w-[160px] truncate focus:outline-none focus:border-slate-400 cursor-pointer"
+                >
+                  <option value="ALL">All Room Types</option>
+                  {distinctTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
 
                 {(boxStatusFilter !== 'ALL' || boxFloorFilter !== 'ALL' || boxTypeFilter !== 'ALL' || boxSearchQuery) && (
                   <button
@@ -1040,28 +966,28 @@ function FrontDeskContent() {
                       setBoxTypeFilter('ALL');
                       setBoxSearchQuery('');
                     }}
-                    className="text-xs text-brand dark:text-success underline font-semibold cursor-pointer"
+                    className="text-[11px] text-[#0B3D32] dark:text-emerald-400 hover:underline font-medium cursor-pointer"
                   >
-                    Reset Filters
+                    Reset
                   </button>
                 )}
               </div>
 
-              {/* Search Box */}
-              <div className="relative w-full sm:w-60">
-                <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={boxSearchQuery}
                   onChange={(e) => setBoxSearchQuery(e.target.value)}
-                  placeholder="Search room #, guest, Res ID..."
-                  className="w-full h-8 rounded-[3px] border border-border-default bg-surface-muted py-1 pl-8 pr-7 text-xs font-medium dark:border-border-default dark:bg-surface-card dark:text-white"
+                  aria-label="Search rooms"
+                  className="w-full h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 pl-8 pr-7 text-xs text-slate-800 dark:text-white focus:bg-white focus:outline-none focus:border-slate-400"
                 />
                 {boxSearchQuery && (
                   <button
                     type="button"
                     onClick={() => setBoxSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-muted"
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1070,50 +996,37 @@ function FrontDeskContent() {
             </div>
           </div>
 
-          {/* -----------------------------------------------------------------
-              ROOM BOXES GRID ("it should be box type")
-              ----------------------------------------------------------------- */}
+          {/* Clean Room Grid */}
           {filteredBoxRooms.length === 0 ? (
-            <div className="p-12 text-center bg-surface-card dark:bg-surface-card rounded-[3px] border border-border-default dark:border-border-default text-muted text-xs">
+            <div className="p-10 text-center bg-white dark:bg-slate-900/50 rounded-lg border border-slate-200/90 dark:border-slate-800 text-slate-400 text-xs">
               No rooms match the selected filters for this date.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {filteredBoxRooms.map((room) => {
                 const roomStatus = getRoomStatusForDate(room, bookings, selectedDate, todayDateStr);
                 const status = roomStatus.status;
                 const activeBooking = roomStatus.booking;
 
-                // State analysis for smart option handling
-                const isBooked = status === 'ARRIVING'; // Reserved booking exists for this room on selected date
-                const isOccupied = status === 'OCCUPIED'; // Guest is currently staying in room
-                const isDeparting = status === 'DEPARTING'; // Guest departing today
+                const isBooked = status === 'ARRIVING';
+                const isOccupied = status === 'OCCUPIED';
+                const isDeparting = status === 'DEPARTING';
                 const isMaintenance = status === 'MAINTENANCE';
                 const isAvailable = status === 'AVAILABLE';
 
-                // ONLY Checked-In / Occupied is a solid dark card!
-                const isDarkCard = isOccupied;
-
-                // Book Now: ONLY clickable when room is vacant and not under maintenance
-                const canBookNow = isAvailable && !isMaintenance;
-
-                // Check In:
-                // - Clickable when room is booked (ARRIVING with reservation ready to check in)
-                // - Clickable when room is available (direct walk-in check-in)
-                const canCheckIn = (isBooked && !!activeBooking) || isAvailable;
-
-                // Check Out:
-                // - ONLY clickable when guest is currently staying in the room
-                const canCheckOut = (isOccupied || isDeparting) && !!activeBooking;
-
-                // Housekeeping Status: Physical cleaning status applies to current day (today).
-                // On future dates, room is available for future guests.
                 const isViewingToday = selectedDate === todayDateStr;
-                const isClean = !isViewingToday || room.cleaningStatus === 'CLEAN';
                 const isDirty = isViewingToday && room.cleaningStatus === 'DIRTY';
+                const balanceDue = activeBooking ? getBookingFinancials(activeBooking).balanceDue : 0;
 
-                // Maintenance toggle: cannot place room in maintenance while guest is in-house
-                const canToggleMaintenance = !isOccupied && !isDeparting;
+                const fmtShort = (d: string) => {
+                  if (!d) return '—';
+                  const parts = d.split('-').map(Number);
+                  if (parts.length < 3 || parts.some(isNaN)) return d;
+                  return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                  });
+                };
 
                 return (
                   <div
@@ -1122,178 +1035,185 @@ function FrontDeskContent() {
                       setOpenOptionMenuId(openOptionMenuId === room.id ? null : room.id);
                     }}
                     className={cn(
-                      'group relative flex flex-col justify-between p-4 rounded-[8px] border transition-all duration-200 shadow-xs hover:shadow-md cursor-pointer select-none min-h-[162px] sm:min-h-[170px]',
+                      'group relative flex flex-col justify-between p-3.5 rounded-lg border transition-all duration-150 cursor-pointer select-none min-h-[168px] shadow-2xs hover:shadow-sm',
                       openOptionMenuId === room.id
-                        ? (isDarkCard ? 'z-50 shadow-md ring-2 ring-white/60' : 'z-50 shadow-md ring-2 ring-[#0B3D32]')
+                        ? isOccupied
+                          ? 'z-50 border-white/70 ring-1 ring-white/50 shadow-md'
+                          : 'z-50 border-[#0B3D32] ring-1 ring-[#0B3D32]/30 shadow-md'
                         : 'z-10',
-                      // 1. Occupied: Brand Emerald (#0B3D32)
-                      isOccupied && 'bg-[#0B3D32] border-[#0B3D32] text-white hover:bg-[#093229]',
-                      // 2. Booked: Clean sky accent
-                      isBooked && 'bg-sky-50/40 dark:bg-sky-950/20 border-sky-200 dark:border-sky-800 text-body dark:text-white',
-                      // 3. Departing: Clean rose accent
-                      isDeparting && 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800 text-body dark:text-white',
-                      // 4. Dirty: Clean amber accent
-                      isDirty && !isOccupied && 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 text-body dark:text-white',
-                      // 5. Out of Service / Maintenance: Muted slate
-                      isMaintenance && 'bg-surface-muted/60 dark:bg-surface-card border-border-default text-muted opacity-80',
-                      // 6. Available: Crisp white card with subtle border
-                      isAvailable && !isDirty && 'bg-white dark:bg-surface-card border-border-default hover:border-emerald-500/50 text-body dark:text-white'
+                      isOccupied
+                        ? 'bg-[#0B3D32] border-[#0B3D32] text-white hover:bg-[#093229]'
+                        : isMaintenance
+                          ? 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200/90 dark:border-slate-800 hover:border-slate-300'
+                          : 'bg-white dark:bg-slate-900/70 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                     )}
                   >
-                    {/* Top Row: Room # + Type + Dirty Tag (Left) | Status Badge & 3-Dots Trigger (Right) */}
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="min-w-0 flex items-center gap-2 truncate">
-                        <span className="text-lg sm:text-xl font-extrabold font-mono tracking-tight leading-none">
-                          {room.number}
-                        </span>
-                        <span
+                    {/* Top Row: Icon + Room # + Status Pill + 3-Dots */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
                           className={cn(
-                            'text-[10.5px] font-semibold uppercase tracking-wider truncate',
-                            isDarkCard ? 'text-white/70' : 'text-muted'
+                            'w-7 h-7 rounded-md flex items-center justify-center shrink-0',
+                            isOccupied
+                              ? 'bg-white/15 text-emerald-200'
+                              : isBooked
+                                ? 'bg-sky-50 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
+                                : isDeparting
+                                  ? 'bg-rose-50 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300'
+                                  : isDirty
+                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                                    : isMaintenance
+                                      ? 'bg-slate-200/80 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                      : 'bg-[#0B3D32]/10 text-[#0B3D32] dark:bg-emerald-900/30 dark:text-emerald-400'
                           )}
                         >
-                          {room.type}
-                        </span>
-                        {isDirty && !isOccupied && (
-                          <span className="shrink-0 px-1.5 py-0.5 rounded-[4px] text-[8.5px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-400/40">
-                            Dirty
-                          </span>
-                        )}
-                      </div>
+                          <BedDouble className="w-3.5 h-3.5" />
+                        </div>
 
-                      {/* Right side: Status Badge + 3-Dots Trigger */}
-                      <div className="shrink-0 flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'text-[15px] font-bold font-mono tracking-tight leading-none',
+                            isOccupied ? 'text-white' : 'text-slate-900 dark:text-white'
+                          )}
+                        >
+                          {room.number}
+                        </span>
+
                         {isOccupied && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[9px] font-bold uppercase tracking-wider bg-white/15 text-emerald-300 border border-white/20">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            <span>Occupied</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/15 text-emerald-200">
+                            Occupied
                           </span>
                         )}
                         {isBooked && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[9px] font-bold uppercase tracking-wider bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 border border-sky-300/60 dark:border-sky-800">
-                            <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
-                            <span>Reserved</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
+                            Reserved
                           </span>
                         )}
                         {isDeparting && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[9px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-300/60 dark:border-rose-800">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                            <span>Departing</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+                            Departing
+                          </span>
+                        )}
+                        {isDirty && !isOccupied && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                            Dirty
                           </span>
                         )}
                         {isMaintenance && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[9px] font-bold uppercase tracking-wider bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                            <span>Service</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            Service
                           </span>
                         )}
-                        {isAvailable && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[9px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-300/60 dark:border-emerald-800">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span>Available</span>
+                        {isAvailable && !isDirty && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                            Available
                           </span>
                         )}
+                      </div>
 
-                        {/* 3-DOTS OPTION TRIGGER BUTTON & Attached Contextual Dropdown */}
-                        <div className="relative">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenOptionMenuId(openOptionMenuId === room.id ? null : room.id);
-                            }}
-                            className={cn(
-                              'p-1 rounded-[5px] transition-colors focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer',
-                              isDarkCard
-                                ? 'text-white/70 hover:text-white hover:bg-white/20'
-                                : 'text-muted hover:text-body dark:text-muted dark:hover:text-white hover:bg-surface-muted'
-                            )}
-                            title={`Room ${room.number} Contextual Options`}
-                            aria-label={`Room ${room.number} Options`}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-
-                          {openOptionMenuId === room.id && (
-                            <RoomActionsDropdown
-                              room={room}
-                              status={status}
-                              activeBooking={activeBooking}
-                              selectedDate={selectedDate}
-                              onClose={() => setOpenOptionMenuId(null)}
-                              onBookNow={(r) => handleQuickBookRoom(r as FrontDeskRoom)}
-                              onWalkInCheckIn={(r) => router.push(`/check-in?roomId=${r.id}&mode=walk-in`)}
-                              onCheckInGuest={(b) => router.push(`/check-in?bookingId=${b.id}`)}
-                              onCheckOutGuest={(b) => handleOpenCheckOutModal(b)}
-                              onAddRoomService={(b) => handleOpenAddFoodModal(b)}
-                              onViewFolio={(b) => handleOpenFolioDrawer(b)}
-                              onExtendStay={(b) => handleOpenFolioDrawer(b)}
-                              onUpdateCleaningStatus={(roomId, cStatus) =>
-                                handleSetCleaningStatus(roomId, cStatus === 'CLEAN' ? 'CLEAN' : 'DIRTY')
-                              }
-                              onToggleMaintenance={(roomId) => handleToggleMaintenance(roomId)}
-                            />
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenOptionMenuId(openOptionMenuId === room.id ? null : room.id);
+                          }}
+                          className={cn(
+                            'w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer',
+                            isOccupied
+                              ? 'text-white/75 hover:text-white hover:bg-white/15'
+                              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-slate-800'
                           )}
-                        </div>
+                          title={`Room ${room.number} Options`}
+                          aria-label={`Room ${room.number} Options`}
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+
+                        {openOptionMenuId === room.id && (
+                          <RoomActionsDropdown
+                            room={room}
+                            status={status}
+                            activeBooking={activeBooking}
+                            selectedDate={selectedDate}
+                            onClose={() => setOpenOptionMenuId(null)}
+                            onBookNow={(r) => handleQuickBookRoom(r as FrontDeskRoom)}
+                            onWalkInCheckIn={(r) => router.push(`/check-in?roomId=${r.id}&mode=walk-in`)}
+                            onCheckInGuest={(b) => router.push(`/check-in?bookingId=${b.id}`)}
+                            onCheckOutGuest={(b) => handleOpenCheckOutModal(b)}
+                            onAddRoomService={(b) => handleOpenAddFoodModal(b)}
+                            onViewFolio={(b) => handleOpenFolioDrawer(b)}
+                            onExtendStay={(b) => handleOpenFolioDrawer(b)}
+                            onUpdateCleaningStatus={(roomId, cStatus) =>
+                              handleSetCleaningStatus(roomId, cStatus === 'CLEAN' ? 'CLEAN' : 'DIRTY')
+                            }
+                            onToggleMaintenance={(roomId) => handleToggleMaintenance(roomId)}
+                          />
+                        )}
                       </div>
                     </div>
 
-                    {/* Middle: Clean Context Info */}
-                    <div className="py-2.5 flex flex-col justify-center min-h-[46px]">
-                      {isOccupied && activeBooking ? (
-                        <div className="space-y-0.5">
-                          <div className="text-xs sm:text-[13px] font-semibold text-white truncate">
-                            {activeBooking.guest.firstName} {activeBooking.guest.lastName}
+                    {/* Middle: Guest + Check-in / Check-out Dates OR Room Status */}
+                    <div className="py-2.5 space-y-1 flex-1 flex flex-col justify-center">
+                      {(isOccupied || isBooked || isDeparting) && activeBooking ? (
+                        <>
+                          <div
+                            className={cn(
+                              'flex items-center gap-1.5 text-xs font-semibold',
+                              isOccupied ? 'text-white' : 'text-slate-900 dark:text-white'
+                            )}
+                          >
+                            <User className={cn('w-3.5 h-3.5 shrink-0', isOccupied ? 'text-emerald-200/80' : 'text-slate-400')} />
+                            <span className="truncate">
+                              {activeBooking.guest.firstName} {activeBooking.guest.lastName}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-emerald-200/80 font-mono">
-                            Out: {formatDate(activeBooking.checkOut)}
+                          <div
+                            className={cn(
+                              'flex items-center gap-1.5 text-[11px]',
+                              isOccupied ? 'text-emerald-100/85' : 'text-slate-500 dark:text-slate-400'
+                            )}
+                          >
+                            <Calendar className={cn('w-3 h-3 shrink-0', isOccupied ? 'text-emerald-200/75' : 'text-slate-400')} />
+                            <span>Check-in: {fmtShort(activeBooking.checkIn)}</span>
                           </div>
-                        </div>
-                      ) : isBooked && activeBooking ? (
-                        <div className="space-y-0.5">
-                          <div className="text-xs sm:text-[13px] font-semibold text-slate-800 dark:text-white truncate">
-                            {activeBooking.guest.firstName} {activeBooking.guest.lastName}
+                          <div
+                            className={cn(
+                              'flex items-center gap-1.5 text-[11px]',
+                              isOccupied ? 'text-emerald-100/85' : 'text-slate-500 dark:text-slate-400'
+                            )}
+                          >
+                            <Calendar className={cn('w-3 h-3 shrink-0', isOccupied ? 'text-emerald-200/75' : 'text-slate-400')} />
+                            <span>Check-out: {fmtShort(activeBooking.checkOut)}</span>
                           </div>
-                          <div className="text-[11px] text-sky-700 dark:text-sky-300 font-medium font-mono">
-                            Arriving: {activeBooking.checkIn === todayDateStr
-                              ? 'Today'
-                              : formatDate(activeBooking.checkIn)}
-                          </div>
-                        </div>
-                      ) : isDeparting && activeBooking ? (
-                        <div className="space-y-0.5">
-                          <div className="text-xs sm:text-[13px] font-semibold text-rose-950 dark:text-rose-200 truncate">
-                            {activeBooking.guest.firstName} {activeBooking.guest.lastName}
-                          </div>
-                          <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
-                            Due Today for Check-Out
-                          </div>
-                        </div>
+                        </>
                       ) : isMaintenance ? (
-                        <div className="flex items-center gap-1.5 text-xs text-muted">
+                        <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 py-2">
                           <Wrench className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{room.maintenanceReason || 'Service In Progress'}</span>
+                          <span className="truncate">{room.maintenanceReason || 'Under Maintenance'}</span>
                         </div>
                       ) : isDirty ? (
-                        <div className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">Sanitization Required</span>
+                        <div className="flex items-center justify-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 font-medium py-2">
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>Needs Cleaning</span>
                         </div>
                       ) : (
-                        /* Available Room */
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted dark:text-slate-400 text-xs truncate">
-                            {room.bedType || 'Standard'} {room.acType ? `· ${room.acType}` : ''}
-                          </span>
-                          <span className="font-mono font-bold text-[13px] text-brand dark:text-emerald-400 shrink-0">
-                            Rs. {room.pricePerNight.toLocaleString()}
-                          </span>
+                        <div className="text-center space-y-0.5 py-1.5">
+                          <div className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                            Ready for Check-in
+                          </div>
+                          <div className="text-[11px] text-slate-400 dark:text-slate-400 truncate">
+                            {room.type} ·{' '}
+                            <span className="font-mono font-semibold text-[#0B3D32] dark:text-emerald-400">
+                              Rs. {room.pricePerNight.toLocaleString()}
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>
 
-                    {/* Card Footer: Premium Action Buttons */}
-                    <div className="mt-auto pt-2.5 border-t border-black/5 dark:border-white/10 flex items-center gap-2">
+                    {/* Footer: Clean, Crisp Action / Balance Bar */}
+                    <div>
                       {isMaintenance ? (
                         <button
                           type="button"
@@ -1301,7 +1221,7 @@ function FrontDeskContent() {
                             e.stopPropagation();
                             handleToggleMaintenance(room.id);
                           }}
-                          className="w-full h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-3 rounded-[6px] bg-slate-200 hover:bg-slate-300 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+                          className="w-full h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 font-medium text-xs transition-colors cursor-pointer"
                         >
                           <Wrench className="w-3.5 h-3.5 shrink-0" />
                           <span>End Service</span>
@@ -1313,115 +1233,68 @@ function FrontDeskContent() {
                             e.stopPropagation();
                             handleSetCleaningStatus(room.id, 'CLEAN');
                           }}
-                          className="w-full h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-3 rounded-[6px] bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shadow-xs active:scale-[0.98] transition-all cursor-pointer"
-                          title="Sanitize room and mark clean"
+                          className="w-full h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800 font-medium text-xs transition-colors cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                          <span>Mark Cleaned</span>
+                          <span>Mark Clean</span>
                         </button>
-                      ) : isOccupied ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) handleOpenAddFoodModal(activeBooking);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-white/15 hover:bg-white/25 active:bg-white/30 text-white font-semibold text-xs border border-white/20 shadow-2xs transition-all cursor-pointer"
-                          >
-                            <Utensils className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Add Order</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) handleOpenCheckOutModal(activeBooking);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#0B3D32] font-bold text-xs shadow-xs transition-all cursor-pointer"
-                          >
-                            <LogOut className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Check Out</span>
-                          </button>
-                        </>
-                      ) : isBooked ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) router.push(`/check-in?bookingId=${activeBooking.id}`);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-brand hover:bg-[#083027] active:scale-[0.98] text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
-                          >
-                            <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Check In</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) handleOpenFolioDrawer(activeBooking);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-white dark:bg-surface-card border border-border-default hover:bg-surface-muted text-body dark:text-white font-medium text-xs shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-                          >
-                            <Receipt className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Folio</span>
-                          </button>
-                        </>
-                      ) : isDeparting ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) handleOpenFolioDrawer(activeBooking);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-white dark:bg-surface-card border border-border-default hover:bg-surface-muted text-body dark:text-white font-medium text-xs shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-                          >
-                            <Receipt className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Folio</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (activeBooking) handleOpenCheckOutModal(activeBooking);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
-                          >
-                            <LogOut className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Check Out</span>
-                          </button>
-                        </>
+                      ) : isOccupied && activeBooking ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenFolioDrawer(activeBooking);
+                          }}
+                          className={cn(
+                            'w-full h-8 inline-flex items-center justify-between px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                            balanceDue > 0
+                              ? 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-300/25'
+                              : 'bg-white/15 hover:bg-white/25 text-emerald-200 border border-white/15'
+                          )}
+                          title="Click to view folio"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Wallet className="w-3.5 h-3.5 shrink-0" />
+                            <span>Balance: Rs. {balanceDue.toLocaleString()}</span>
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        </button>
+                      ) : isDeparting && activeBooking ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenCheckOutModal(activeBooking);
+                          }}
+                          className="w-full h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5 shrink-0" />
+                          <span>Check-Out</span>
+                        </button>
+                      ) : isBooked && activeBooking ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            router.push(`/check-in?bookingId=${activeBooking.id}`);
+                          }}
+                          className="w-full h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-[#0B3D32] hover:bg-[#093027] text-white font-medium text-xs transition-colors cursor-pointer"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Check-In</span>
+                        </button>
                       ) : (
-                        /* Available Room */
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              router.push(`/check-in?roomId=${room.id}&mode=walk-in`);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-brand hover:bg-[#083027] active:scale-[0.98] text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
-                            title="Walk-in guest check in"
-                          >
-                            <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Walk in</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickBookRoom(room);
-                            }}
-                            className="flex-1 min-w-0 h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-[6px] bg-white dark:bg-surface-card border border-border-default hover:border-[#0B3D32]/40 hover:bg-[#E8F2EE]/40 dark:hover:bg-emerald-950/20 text-[#0B3D32] dark:text-emerald-400 font-semibold text-xs shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
-                            title={`Book Room ${room.number}`}
-                          >
-                            <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Book</span>
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            router.push(`/check-in?roomId=${room.id}&mode=walk-in`);
+                          }}
+                          className="w-full h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:border-[#0B3D32] hover:bg-[#0B3D32] hover:text-white text-slate-700 dark:text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+                        >
+                          <LogIn className="w-3.5 h-3.5 shrink-0" />
+                          <span>Check-In</span>
+                        </button>
                       )}
                     </div>
                   </div>

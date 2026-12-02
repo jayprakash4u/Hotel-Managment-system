@@ -43,8 +43,27 @@ public class Reservation : BaseEntity
     }
 
     public string PaymentStatus { get; set; } = "UNPAID"; // UNPAID, PARTIAL, PAID, REFUNDED
-    public string Source { get; set; } = "DIRECT"; // DIRECT, ONLINE, OTA, WALK_IN
+    public string Source { get; set; } = "DIRECT"; // DIRECT, WALK_IN, CORPORATE, TRAVEL_AGENT, INDIVIDUAL_REFERRAL
+    public string? PartnerId { get; set; }
+    public string? PartnerType { get; set; } // CORPORATE, TRAVEL_AGENT, INDIVIDUAL_REFERRAL
+    public string? BillingArrangement { get; set; } // COMPANY_ACCOUNT, GUEST_DIRECT, SPLIT_BILLING
+    public string? PaymentResponsibility { get; set; } // COMPANY_PAYS, GUEST_PAYS, SPLIT
+    public double SplitCompanyAmount { get; set; } = 0;
+    public double SplitGuestAmount { get; set; } = 0;
+    public double NegotiatedRate { get; set; } = 0;
+    public double CalculatedCommission { get; set; } = 0;
     public string? SpecialRequests { get; set; }
+
+    // Membership Discount & Stacking Audit
+    public string? GuestMembershipTier { get; set; }
+    public bool IsMembershipDiscountApplied { get; set; } = false;
+    public double MembershipDiscountPercent { get; set; } = 0;
+    public double MembershipDiscountAmount { get; set; } = 0;
+    public double CorporateDiscountPercent { get; set; } = 0;
+    public double CorporateDiscountAmount { get; set; } = 0;
+    public string? DiscountStackingPolicy { get; set; }
+    public string? DiscountAppliedBy { get; set; }
+    public DateTime? DiscountAppliedAt { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
